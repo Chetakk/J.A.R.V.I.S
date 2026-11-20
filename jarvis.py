@@ -103,7 +103,7 @@ TERMINALS = ("terminal", "kitty", "konsole", "xterm", "tilix", "alacritty", "ter
 # "open another chrome", "launch a new vs code window": a second window even though one is open
 ANOTHER = re.compile(r"^(open|launch|start|fire up|bring up) (?:another|a new|new|a second|one more) (.+?)(?: window)?$",
                      re.IGNORECASE)
-ASK_CLAUDE_VSCODE = re.compile(r"^(?:ask|tell) claude(?: code)? in (?:vs ?code) (?:to )?(.+)$", re.IGNORECASE)
+ASK_CLAUDE_VSCODE = re.compile(r"^(?:(?:ask|tell) )?claude(?: code)? in (?:vs ?code) (?:to )?(.+)$", re.IGNORECASE)
 # JARVIS itself, not an app or a project called Jarvis (%s: its names): "close Jarvis", "restart yourself".
 # Also "I said restart yourselves", "please close yourself now": a lead-in, Whisper's "yourselves", a tail.
 _ME_LEAD = r"^(?:(?:i said|i told you|i want you to|i need you to|can you|could you|will you|please|just|now|ok(?:ay)?|"\
@@ -115,13 +115,13 @@ RESTART_ME = _ME_LEAD + r"(?:restart|reload|reboot|relaunch) " + _YOURSELF + _ME
 RESTART_CODE = 4  # tools/run_jarvis.sh starts JARVIS again straight away
 # "Ask Claude to add a timer to Jarvis", "tell Claude in VS Code that the Jarvis icon doesn't show": a change to
 # JARVIS itself when the request names it (or "yourself") anywhere.
-ASK_CLAUDE_ME = re.compile(r"\b(?:ask|asks|tell|get|have) claude(?: code)?( in vs ?code)?(?: to| that|,)? (.+)",
+ASK_CLAUDE_ME = re.compile(r"(?:^|\b(?:ask|asks|tell|get|have) )claude(?: code)?( in vs ?code)?(?: to| that|,)? (.+)",
                            re.IGNORECASE)
 MENTIONS_ME = r"(?<![a-z])(?:yourself|your (?:code|project)|%s)"
 # "Make these changes in Jarvis": the task points at what was just said, so Claude Code gets that too.
-# "Ask Claude what I mean", "can you ask Claude, is that right?": straight to Claude with the conversation so far,
+# "Ask Claude what I mean", "can you ask Claude, is that right?", or just "Claude, what's a monad?": straight to Claude with the conversation so far,
 # never matched to a command ("open claude") or guessed at.
-ASK_CLAUDE = re.compile(r"^(?:(?:can|could|would|will) you |please |just |go |so |ok(?:ay)?,? )*(?:ask|tell) claude(?: code)?\b[ ,]*(?:to |that |about )?(.+)$", re.IGNORECASE)
+ASK_CLAUDE = re.compile(r"^(?:(?:can|could|would|will) you |please |just |go |so |ok(?:ay)?,? )*(?:(?:ask|tell) )?claude(?: code)?\b[ ,]*(?:to |that |about )?(.+)$", re.IGNORECASE)
 POINTS_BACK = re.compile(r"\b(?:this|that|these|those|it|them|what (?:we|you|i) (?:said|discussed|talked about))\b",
                          re.IGNORECASE)
 CHAT_PHRASES = {"show what you hear": "/hearing on", "hide what you hear": "/hearing off",
