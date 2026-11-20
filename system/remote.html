@@ -53,6 +53,34 @@ form{display:flex;gap:8px}
 input{flex:1;min-width:0;font:inherit;padding:12px 16px;border-radius:999px;border:1px solid var(--gline);background:var(--field);color:var(--fg);outline:none}
 input:focus{border-color:rgba(0,0,0,.25)}
 form button{flex:none;width:46px;border:0;background:var(--me);color:var(--meink);display:grid;place-items:center;padding:0}
+/* face menu: a glass sheet that slides up when the face is tapped */
+#orb,.who{cursor:pointer}
+.scrim{position:fixed;inset:0;background:rgba(20,20,22,.22);opacity:0;pointer-events:none;transition:opacity .25s ease;z-index:20}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;padding:10px 18px calc(22px + env(safe-area-inset-bottom));
+background:rgba(246,246,244,.78);backdrop-filter:blur(30px) saturate(170%);-webkit-backdrop-filter:blur(30px) saturate(170%);
+border-top:1px solid var(--gline);border-radius:26px 26px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.14);
+transform:translateY(105%);transition:transform .32s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;gap:16px}
+body.menu .scrim{opacity:1;pointer-events:auto}body.menu .sheet{transform:none}
+.grab{width:38px;height:5px;border-radius:3px;background:rgba(0,0,0,.18);margin:0 auto}
+.sh-head{display:flex;align-items:center;gap:12px}.sh-head canvas{width:40px;height:40px;border-radius:50%;background:#0c0c0e}
+.sh-head b{display:block;font-weight:600;letter-spacing:.24em;font-size:13px}.sh-head span{color:var(--dim);font-size:12.5px}
+.sh-label{font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:-6px}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.chip{background:var(--chip);border:1px solid var(--chipline);border-radius:16px;padding:10px 6px;display:flex;flex-direction:column;
+align-items:center;gap:6px;text-align:center;font-size:12.5px;min-width:0}
+.chip .st{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--me);color:var(--meink)}
+.chip .st svg{width:14px;height:14px;stroke-width:2.4}.chip.bad .st{background:transparent;color:var(--fg);border:1.5px dashed var(--fg)}
+.chip small{color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.rows{display:flex;flex-direction:column;background:var(--chip);border:1px solid var(--chipline);border-radius:18px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 14px;border:0;border-radius:0;background:none;text-align:left;width:100%}
+.row+.row{border-top:1px solid var(--rule)}.row:active{background:rgba(0,0,0,.05);color:var(--fg)}
+.row div{flex:1;min-width:0}.row b{display:block;font-weight:500;font-size:13px;color:var(--dim)}
+.row code{display:block;font:500 15px ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row i{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid var(--chipline);font-style:normal}
+.toast{position:fixed;left:50%;bottom:calc(30px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;z-index:30;
+background:var(--me);color:var(--meink);padding:9px 16px;border-radius:999px;font-size:14px;transition:all .25s ease;pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){.sheet,.scrim,.toast{transition:none}}
 </style></head><body>
 <header class="glass"><canvas id="orb" width="112" height="112"></canvas>
 <div class="who"><b>J.A.R.V.I.S</b><span id="state">connecting…</span></div></header>
@@ -73,6 +101,16 @@ form button{flex:none;width:46px;border:0;background:var(--me);color:var(--meink
 </div>
 <form id="f"><input id="t" placeholder="Ask JARVIS…" autocomplete="off" enterkeyhint="send"><button aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
 </footer>
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="JARVIS menu" aria-modal="true">
+<div class="grab"></div>
+<div class="sh-head"><canvas id="orb2" width="80" height="80"></canvas><div><b>J.A.R.V.I.S</b><span id="sh-sub">checking the PC…</span></div></div>
+<div class="sh-label">The PC</div>
+<div class="chips" id="chips"></div>
+<div class="sh-label">Connect from another device</div>
+<div class="rows" id="rows"></div>
+</div>
+<div class="toast" id="toast"></div>
 <script>
 const key=new URLSearchParams(location.search).get("key")||"",log=document.getElementById("log");
 let since=Date.now()/1000;
@@ -296,4 +334,31 @@ items.sort((a,b)=>a[0]-b[0]);for(const [at,show] of items){show();since=Math.max
 setFace(r.state||"idle",r.layers);away.setAttribute("aria-pressed",!!r.away)}catch(e){setFace("offline",null)}
 setTimeout(poll,1000)}
 poll();
+
+// --- face menu ---
+const CHECK='<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',CROSS='<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+COPY='<svg viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></svg>';
+function openMenu(){document.body.classList.add("menu");loadInfo()}
+function closeMenu(){document.body.classList.remove("menu")}
+document.getElementById("orb").onclick=openMenu;document.querySelector(".who").onclick=openMenu;
+document.getElementById("scrim").onclick=closeMenu;
+addEventListener("keydown",e=>{if(e.key==="Escape")closeMenu()});
+{let y0=null;const sh=document.getElementById("sheet");sh.addEventListener("touchstart",e=>y0=e.touches[0].clientY,{passive:true});
+sh.addEventListener("touchend",e=>{if(y0!==null&&e.changedTouches[0].clientY-y0>60)closeMenu();y0=null})}
+function toast(t){const el=document.getElementById("toast");el.textContent=t;el.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove("on"),1600)}
+async function copy(text,what){try{await navigator.clipboard.writeText(text)}catch(e){const a=document.createElement("textarea");a.value=text;
+document.body.appendChild(a);a.select();try{document.execCommand("copy")}catch(_){}a.remove()}toast("Copied "+what)}
+function showInfo(i){
+const chips=[["Online",i.online,i.online?"internet ok":"no internet"],["RustDesk",i.rustdesk,i.rustdesk?"service on":"off"],
+["SSH",i.ssh,i.ssh?"on":"off"],["Disk",i.disk_gb>=5,i.disk_gb+" GB free"]];
+document.getElementById("chips").innerHTML=chips.map(([n,ok,sub])=>'<div class="chip'+(ok?"":" bad")+'"><span class="st">'+(ok?CHECK:CROSS)+'</span>'+n+"<small>"+sub+"</small></div>").join("");
+const bad=chips.filter(c=>!c[1]).length;document.getElementById("sh-sub").textContent=bad?bad+" thing"+(bad>1?"s":"")+" to look at":"All good · reachable";
+const rows=[["RustDesk ID",i.rustdesk_id,"RustDesk ID"],["SSH",i.ssh_cmd,"SSH command"],["Tailscale address",i.tailscale,"Tailscale address"]].filter(r=>r[1]);
+const box=document.getElementById("rows");box.innerHTML="";
+for(const [label,val,what] of rows){const b=document.createElement("button");b.className="row";b.setAttribute("aria-label","Copy "+what);
+b.innerHTML="<div><b>"+label+"</b><code></code></div><i>"+COPY+"</i>";b.querySelector("code").textContent=val;b.onclick=()=>copy(val,what);box.appendChild(b)}}
+async function loadInfo(){try{showInfo(await(await fetch("/info?key="+encodeURIComponent(key))).json())}
+catch(e){document.getElementById("sh-sub").textContent="Couldn't reach the PC"}}
+// the menu's small face mirrors the big one
+{const c2=document.getElementById("orb2"),g2=c2.getContext("2d");(function mirror(){if(document.body.classList.contains("menu")){g2.clearRect(0,0,80,80);g2.drawImage(cv,0,0,80,80)}requestAnimationFrame(mirror)})()}
 </script></body></html>

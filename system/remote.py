@@ -43,6 +43,8 @@ PUBLIC = {"/remote-icon.png": ("image/png", "remote-icon.png"),
 AWAY_FILE = os.path.expanduser("~/.local/share/jarvis/away_mode")
 DAILY_AT = 9  # hour of the morning health line in Chat
 RUN_DIR = os.path.expanduser("~/.local/share/jarvis")
+INFO_FOR = 30
+_info = [0.0, {}]
 CARDS = deque(maxlen=10)  # (when, card) of the cards shown lately, for the page and Chat
 
 
@@ -162,6 +164,27 @@ def daily_health(jarvis, space):
     jarvis.memory.set_pref("remote_daily", today)
 
 
+def info():
+    """The face menu: is the PC reachable (online, RustDesk, SSH, disk) and how to connect from another device.
+    Kept INFO_FOR seconds: opening the menu again and again doesn't ping and probe each time."""
+    if time.time() - _info[0] < INFO_FOR:
+        return _info[1]
+    st = os.statvfs("/")
+    status = json.loads(_out("tailscale", "status", "--json") or "{}")
+    me = status.get("Self") or {}
+    host = (me.get("DNSName") or "").split(".")[0] or "this-pc"
+    rid = (_out("rustdesk", "--get-id").splitlines() or [""])[-1]
+    got = {"online": bool(_out("ping", "-c1", "-W3", "1.1.1.1")),
+           "rustdesk": _out("systemctl", "is-active", "rustdesk") == "active",
+           "ssh": _out("systemctl", "is-active", "ssh") == "active",
+           "disk_gb": round(st.f_bavail * st.f_frsize / 2 ** 30),
+           "rustdesk_id": rid if rid.isdigit() else "",
+           "ssh_cmd": "ssh %s@%s" % (os.environ.get("USER") or "biztelai", host),
+           "tailscale": ((me.get("TailscaleIPs") or [""])[0])}
+    _info[:] = [time.time(), got]
+    return got
+
+
 def cards_since(since):
     return [(at, card) for at, card in list(CARDS) if at > since]
 
@@ -263,6 +286,8 @@ def serve(jarvis, port):
                     {"said": said_since(jarvis, since), "cards": cards_since(since), "now": time.time(),
                      "quiet": bool(jarvis.speaker.muted), "away": os.path.exists(AWAY_FILE),
                      **face(jarvis)}).encode())
+            elif url.path == "/info":
+                self._send(200, "application/json", json.dumps(info()).encode())
             elif url.path == "/screen":
                 try:
                     self._send(200, "image/jpeg", screen_jpeg())
