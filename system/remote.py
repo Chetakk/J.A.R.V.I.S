@@ -165,10 +165,26 @@ def _session():
     return ""
 
 
+SAVER = ["gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver", "--object-path", "/org/gnome/ScreenSaver",
+         "--method"]
+
+
+def unlock(jarvis):
+    """Unlock PC: logind's unlock alone left GNOME's lock screen up (20 Nov), so GNOME's own screensaver is told to
+    stand down too, and the display is woken (a blanked screen needed a key press); checked by asking GNOME."""
+    _out("loginctl", "unlock-session", _session())
+    _out(*SAVER, "org.gnome.ScreenSaver.SetActive", "false")
+    _out("xset", "dpms", "force", "on")
+    _out("xset", "s", "reset")
+    time.sleep(2)
+    still = "true" in _out(*SAVER, "org.gnome.ScreenSaver.GetActive")
+    jarvis.speaker.say("I couldn't unlock it. Use RustDesk and your password, or restart the PC." if still else
+                       "Unlocked the PC.")
+
+
 def locked():
-    """Is the desktop's screen locked (logind's hint, set by GNOME's lock screen)?"""
-    sid = _session()
-    return bool(sid) and "yes" in _out("loginctl", "show-session", sid, "-p", "LockedHint")
+    """Is the desktop's screen locked (asked of GNOME's lock screen itself)?"""
+    return "true" in _out(*SAVER, "org.gnome.ScreenSaver.GetActive")
 
 
 def daily_health(jarvis, space):
@@ -349,9 +365,7 @@ def serve(jarvis, port):
             action = {"/rustdesk": lambda: rustdesk(jarvis, "restart" in url.query),
                       "/lock": lambda: (_out("loginctl", "lock-session", _session()), jarvis.speaker.say(
                           "Locked the PC. Tap Unlock the PC in the menu to open it again.")),
-                      "/unlock": lambda: (_out("loginctl", "unlock-session", _session()), time.sleep(2), jarvis.speaker.say(
-                          "Unlocked the PC." if not locked() else "I couldn't unlock it. Use RustDesk and your "
-                                                                   "password, or restart the PC.")),
+                      "/unlock": lambda: unlock(jarvis),
                       "/away": lambda: away_mode(jarvis, "on" in parse_qs(url.query).get("set", [""]))}.get(url.path)
             if action:
                 LAST_WEB[0] = time.time()
