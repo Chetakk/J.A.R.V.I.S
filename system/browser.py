@@ -40,7 +40,7 @@ _FILLER = re.compile(r"\b(?:my|the|me|please|work|office|personal|own|company|jo
 _REPO_WORD = re.compile(r"\s+(?:repo|repository|project|code)$")
 # Page names too plain to open without the site's name: "open home" is your home folder, not X's home page
 _PLAIN_PAGES = {"home", "new", "explore", "settings", "profile", "network", "events", "notifications", "messages",
-                "inbox", "jobs", "history", "list", "dms", "feed"}
+                "inbox", "jobs", "history", "list", "dms", "feed", "project", "projects"}  # "open projects": the card
 # "lofi on youtube" is something on YouTube; "what's on youtube" and "turn it up on youtube" aren't
 _NOT_A_THING = re.compile(r"^(?:what|what's|whats|who|why|how|is|are|do|does|did|can|could|which|when|where|turn|set|"
                           r"make|pause|stop|close|mute|unmute|skip|increase|decrease|raise|lower|change|switch|put|"

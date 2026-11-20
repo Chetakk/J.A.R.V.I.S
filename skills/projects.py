@@ -200,11 +200,11 @@ class Projects(Skill):
 
     def list_projects(self):
         items, live = self.projects.items, self.projects.running()
-        self.j.chat("sys", "projects:\n" + "\n".join(
+        self.j.show({"title": "Projects", "text": "\n".join(
             "%s %s%s" % ("\u25cf" if p.name in live else "-", p.name, " \u2014 " + p.summary if p.summary else "")
-            for p in items))
+            for p in items)})
         names = [self._spoken(n) for n in live]
-        self.say("You have %d projects; they're in the chat.%s" % (
+        self.say("You have %d projects; they're on the card.%s" % (
             len(items), " %s %s running." % (and_list(names), "is" if len(names) == 1 else "are") if names else ""))
 
     def recent_projects(self):

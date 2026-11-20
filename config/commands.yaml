@@ -614,6 +614,8 @@ commands:
     output: true
 
   - name: list_projects
-    say: [show my projects, show projects, list my projects, list projects]
+    say: [show my projects, show projects, list my projects, list projects, show me the projects, show me my projects,
+          open projects, open my projects, open the projects, my projects, projects list, project list,
+          show me the projects list, open project list, open projects list, open the projects list]
     run: ls -1 /home/biztelai/Projects | awk '{print "- " $0}' | jarvis show "Projects"  # card text on stdin: no $(...)
     reply: ["Here are your projects, they're on the card", "Your Projects folder is on the card"]
