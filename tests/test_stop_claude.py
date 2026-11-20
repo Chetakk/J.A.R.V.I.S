@@ -35,7 +35,7 @@ class SlowClaude:
 def test_cancel_stops_a_running_claude(monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", SlowClaude)
     c = Claude.__new__(Claude)
-    c.bin, c.model, c.effort, c.timeout = "claude", "m", "low", 30
+    c.bin, c.home_model, c.away_model, c.effort, c.timeout = "claude", "m", "m", "low", 30
     c.running, c.stopped = set(), set()
     got = []
 

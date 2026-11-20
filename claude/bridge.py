@@ -16,6 +16,7 @@ import uuid
 from urllib.parse import quote
 
 from system import desktop
+from system.remote import AWAY_FILE
 from system.terminal import RUN_DIR
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -76,7 +77,8 @@ class Claude:
     _lock = threading.Lock()
 
     def __init__(self, cfg, name="Jarvis", user="the user", abilities=""):
-        self.model = cfg.get("model", "claude-haiku-5-5")
+        self.home_model = cfg.get("model", "claude-haiku-5-5")
+        self.away_model = cfg.get("away_model", self.home_model)
         self.timeout = cfg.get("timeout", 60)
         self.effort = cfg.get("effort", "low")
         self.idle = cfg.get("new_after_minutes", 20) * 60  # quiet this long -> next question starts fresh
@@ -103,6 +105,11 @@ class Claude:
         self.spare, self.spare_sid, self.spare_timer = None, None, None
         self._warm()
 
+    @property
+    def model(self):
+        """Faster model at home, the stronger one while Away mode is on (used from the phone)."""
+        return self.away_model if os.path.exists(AWAY_FILE) else self.home_model
+
     def _args(self, sid, image=None):
         args = [self.bin, "-p", "--input-format", "stream-json", "--model", self.model,
                 "--tools", "Read" if image else "", "--strict-mcp-config", "--system-prompt", self.prompt,
@@ -124,6 +131,7 @@ class Claude:
         if not self.bin:
             return
         sid = self.spare_sid = self.session
+        self.spare_model = self.model
         try:
             self.spare = self._start(sid)
         except OSError:
@@ -142,9 +150,9 @@ class Claude:
             self._warm()
 
     def _take(self, sid, image):
-        """The spare if it fits this question (same session, no screenshot, still alive), else a new process."""
+        """The spare if it fits this question (same session and model, no screenshot, still alive), else a new process."""
         proc, self.spare = self.spare, None
-        if proc and (image or sid != self.spare_sid or proc.poll() is not None):
+        if proc and (image or sid != self.spare_sid or self.model != self.spare_model or proc.poll() is not None):
             proc.kill()
             proc.wait()
             proc = None

@@ -141,7 +141,8 @@ browser_agent:
   chrome: /opt/google/chrome/chrome
 
 claude:                    # phase 2
-  model: claude-sonnet-5-5  # haiku-5-5 is faster at home; sonnet while used from the phone away
+  model: claude-haiku-5-5
+  away_model: claude-sonnet-5-5  # while Away mode is on (JARVIS used from the phone)
   effort: low              # low | medium | high (thinking is off either way, for speed)
   new_after_minutes: 20    # start a fresh conversation after this long without a question
   suggest_every_minutes: 10  # at most one of Claude's own suggestions this often
