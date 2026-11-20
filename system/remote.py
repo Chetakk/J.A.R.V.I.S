@@ -44,6 +44,8 @@ AWAY_FILE = os.path.expanduser("~/.local/share/jarvis/away_mode")
 DAILY_AT = 9  # hour of the morning health line in Chat
 RUN_DIR = os.path.expanduser("~/.local/share/jarvis")
 INFO_FOR = 30
+STARTED = [time.time()]  # when JARVIS (this module) started
+LAST_POST = [0.0]  # when something was last posted to the Chat space
 _info = [0.0, {}]
 CARDS = deque(maxlen=10)  # (when, card) of the cards shown lately, for the page and Chat
 
@@ -152,6 +154,23 @@ def screen_jpeg():
     return out.getvalue()
 
 
+def _session():
+    """Your desktop's logind session (the graphical one), which lock and unlock act on."""
+    me = os.environ.get("USER") or "biztelai"
+    for line in _out("loginctl", "list-sessions", "--no-legend").splitlines():
+        parts = line.split()
+        kind = _out("loginctl", "show-session", parts[0], "-p", "Type") if len(parts) > 2 and parts[2] == me else ""
+        if "x11" in kind or "wayland" in kind:
+            return parts[0]
+    return ""
+
+
+def locked():
+    """Is the desktop's screen locked (logind's hint, set by GNOME's lock screen)?"""
+    sid = _session()
+    return bool(sid) and "yes" in _out("loginctl", "show-session", sid, "-p", "LockedHint")
+
+
 def daily_health(jarvis, space):
     """Once a day from DAILY_AT: the health check in a line, to Chat (if it doesn't come, something's wrong)."""
     today = time.strftime("%Y-%m-%d")
@@ -183,6 +202,30 @@ def info():
            "tailscale": ((me.get("TailscaleIPs") or [""])[0])}
     _info[:] = [time.time(), got]
     return got
+
+
+def menu(jarvis, secret):
+    """The face menu's quick parts: toggles, last activity, recent requests, things to try and the app's link."""
+    import re as _re
+    from skills.where_was_i import WHERE_FILE
+    from core.store import load_json
+    recent, seen = [], set()
+    for _at, text in reversed(load_json(WHERE_FILE, [])):
+        if text.lower() not in seen and not text.startswith("/"):
+            seen.add(text.lower())
+            recent.append(text)
+    tries = sorted({_re.sub(r"\s*\([^)]*\)", "", p).strip() for sk in jarvis.skills.all for p in getattr(sk, "phrases", ())
+                    if p and len(p) < 60})
+    host = ((json.loads(_out("tailscale", "status", "--json") or "{}").get("Self") or {}).get("DNSName") or "").rstrip(".")
+    up = float(open("/proc/uptime").read().split()[0])
+    focus = getattr(jarvis.skills, "focus_mode", None)
+    return {"away": os.path.exists(AWAY_FILE), "quiet": bool(jarvis.speaker.muted), "locked": locked(),
+            "focus": bool(focus and focus.focusing()),
+            "booted": time.time() - up, "started": STARTED[0], "last_chat": LAST_POST[0],
+            "recent": recent[:6], "try": [t for t in tries if t],
+            "link": "https://%s/?key=%s" % (host, secret) if host else "",
+            "version": _out("git", "-C", os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "log", "-1", "--format=%h · %cd", "--date=format:%-d %b")}
 
 
 def cards_since(since):
@@ -286,6 +329,8 @@ def serve(jarvis, port):
                     {"said": said_since(jarvis, since), "cards": cards_since(since), "now": time.time(),
                      "quiet": bool(jarvis.speaker.muted), "away": os.path.exists(AWAY_FILE),
                      **face(jarvis)}).encode())
+            elif url.path == "/menu":
+                self._send(200, "application/json", json.dumps(menu(jarvis, secret)).encode())
             elif url.path == "/info":
                 self._send(200, "application/json", json.dumps(info()).encode())
             elif url.path == "/screen":
@@ -302,6 +347,11 @@ def serve(jarvis, port):
                 return
             url = urlparse(self.path)
             action = {"/rustdesk": lambda: rustdesk(jarvis, "restart" in url.query),
+                      "/lock": lambda: (_out("loginctl", "lock-session", _session()), jarvis.speaker.say(
+                          "Locked the PC. Tap Unlock the PC in the menu to open it again.")),
+                      "/unlock": lambda: (_out("loginctl", "unlock-session", _session()), time.sleep(2), jarvis.speaker.say(
+                          "Unlocked the PC." if not locked() else "I couldn't unlock it. Use RustDesk and your "
+                                                                   "password, or restart the PC.")),
                       "/away": lambda: away_mode(jarvis, "on" in parse_qs(url.query).get("set", [""]))}.get(url.path)
             if action:
                 LAST_WEB[0] = time.time()
@@ -339,6 +389,7 @@ def webhook():
 
 
 def post(space, text):
+    LAST_POST[0] = time.time()
     url = webhook()
     if url:
         req = urllib.request.Request(url, json.dumps({"text": text}).encode(),

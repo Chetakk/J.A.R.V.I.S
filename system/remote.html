@@ -59,7 +59,8 @@ form button{flex:none;width:46px;border:0;background:var(--me);color:var(--meink
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;padding:10px 18px calc(22px + env(safe-area-inset-bottom));
 background:rgba(246,246,244,.78);backdrop-filter:blur(30px) saturate(170%);-webkit-backdrop-filter:blur(30px) saturate(170%);
 border-top:1px solid var(--gline);border-radius:26px 26px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.14);
-transform:translateY(105%);transition:transform .32s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;gap:16px}
+transform:translateY(105%);transition:transform .32s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;gap:16px;
+max-height:88dvh;overflow-y:auto;overscroll-behavior:contain}
 body.menu .scrim{opacity:1;pointer-events:auto}body.menu .sheet{transform:none}
 .grab{width:38px;height:5px;border-radius:3px;background:rgba(0,0,0,.18);margin:0 auto}
 .sh-head{display:flex;align-items:center;gap:12px}.sh-head canvas{width:40px;height:40px;border-radius:50%;background:#0c0c0e}
@@ -80,7 +81,27 @@ align-items:center;gap:6px;text-align:center;font-size:12.5px;min-width:0}
 .toast{position:fixed;left:50%;bottom:calc(30px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;z-index:30;
 background:var(--me);color:var(--meink);padding:9px 16px;border-radius:999px;font-size:14px;transition:all .25s ease;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0)}
-@media (prefers-reduced-motion:reduce){.sheet,.scrim,.toast{transition:none}}
+.tries{display:flex;flex-wrap:wrap;gap:8px;transition:opacity .35s ease}.tries.fade{opacity:0}
+.tries button{font-size:13.5px;padding:8px 13px;text-align:left}
+.tries button:before{content:"\201C"}.tries button:after{content:"\201D"}
+.cmds{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.cmd{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:16px;font-size:12px}
+.cmd svg{width:22px;height:22px}
+.tg{display:flex;align-items:center;gap:12px;padding:12px 14px;width:100%;border:0;border-radius:0;background:none;text-align:left}
+.tg+.tg{border-top:1px solid var(--rule)}.tg div{flex:1}.tg b{display:block;font-weight:500;font-size:15px}.tg small{color:var(--dim);font-size:12.5px}
+.sw{width:46px;height:28px;border-radius:999px;background:rgba(0,0,0,.14);position:relative;flex:none;transition:background .2s}
+.sw:after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .2s}
+.tg[aria-checked=true] .sw{background:var(--me)}.tg[aria-checked=true] .sw:after{transform:translateX(18px)}
+.tg:active{background:rgba(0,0,0,.05);color:var(--fg)}
+.facts{display:flex;flex-direction:column;background:var(--chip);border:1px solid var(--chipline);border-radius:18px}
+.fact{display:flex;justify-content:space-between;gap:12px;padding:11px 14px;font-size:14px}.fact+.fact{border-top:1px solid var(--rule)}
+.fact span:first-child{color:var(--dim)}.fact span:last-child{text-align:right}
+.ask{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:24px;background:rgba(20,20,22,.3)}
+.ask>div{background:rgba(250,250,248,.92);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border-radius:22px;padding:20px;
+max-width:340px;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,.2)}
+.ask h3{margin:0;font-size:17px}.ask p{margin:0;color:var(--dim);font-size:14px;line-height:1.45}
+.ask .btns{justify-content:flex-end}.ask .btns button{padding:9px 16px}
+@media (prefers-reduced-motion:reduce){.sheet,.scrim,.toast,.tries{transition:none}}
 </style></head><body>
 <header class="glass"><canvas id="orb" width="112" height="112"></canvas>
 <div class="who"><b>J.A.R.V.I.S</b><span id="state">connecting…</span></div></header>
@@ -109,6 +130,18 @@ background:var(--me);color:var(--meink);padding:9px 16px;border-radius:999px;fon
 <div class="chips" id="chips"></div>
 <div class="sh-label">Connect from another device</div>
 <div class="rows" id="rows"></div>
+<div class="sh-label">Try saying</div>
+<div class="tries" id="tries"></div>
+<div class="sh-label">Commands</div>
+<div class="cmds" id="cmds"></div>
+<div class="sh-label">Modes</div>
+<div class="rows" id="toggles"></div>
+<div class="sh-label">Recent</div>
+<div class="rows" id="recent"></div>
+<div class="sh-label">Last activity</div>
+<div class="facts" id="activity"></div>
+<div class="sh-label">About</div>
+<div class="rows" id="about"></div>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -359,6 +392,61 @@ for(const [label,val,what] of rows){const b=document.createElement("button");b.c
 b.innerHTML="<div><b>"+label+"</b><code></code></div><i>"+COPY+"</i>";b.querySelector("code").textContent=val;b.onclick=()=>copy(val,what);box.appendChild(b)}}
 async function loadInfo(){try{showInfo(await(await fetch("/info?key="+encodeURIComponent(key))).json())}
 catch(e){document.getElementById("sh-sub").textContent="Couldn't reach the PC"}}
+
+// --- the rest of the face menu: try, commands, modes, recent, activity, about ---
+const IC={cal:'<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+mail:'<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3.5 7.5l8.5 6 8.5-6"/>',chat:'<path d="M4 5.5h16v10.5H10l-6 4.5z"/><path d="M8 10h8"/>',
+drive:'<path d="M3 7.5a2 2 0 0 1 2-2h4.5l2 2.5H19a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+eye:'<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+dash:'<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.8"/><rect x="13" y="3.5" width="7.5" height="11" rx="1.8"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.8"/><rect x="13" y="16.5" width="7.5" height="4" rx="1.5"/>',
+todo:'<path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M3.5 6.5l1.3 1.3 2.2-2.4M3.5 12l1.3 1.3 2.2-2.4"/><circle cx="5" cy="17.5" r="1.2"/>',
+lock:'<rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+unlock:'<rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 6.8-1.2"/>'};
+const ico=k=>'<svg viewBox="0 0 24 24">'+IC[k]+"</svg>";
+let menuData=null,tryTimer=null;
+function say(text,shown){closeMenu();send(text,shown)}
+function ask(title,body,yes,onYes){const w=document.createElement("div");w.className="ask";
+w.innerHTML='<div><h3></h3><p></p><div class="btns"><button>Cancel</button><button class="pri"></button></div></div>';
+w.querySelector("h3").textContent=title;w.querySelector("p").textContent=body;const [no,ok]=w.querySelectorAll("button");ok.textContent=yes;
+no.onclick=()=>w.remove();ok.onclick=()=>{w.remove();onYes()};w.onclick=e=>{if(e.target===w)w.remove()};document.body.appendChild(w)}
+function ago(t){if(!t)return"not yet";const s=Date.now()/1000-t,d=new Date(t*1000);
+const when=d.toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"});
+return when+" · "+(s<3600?Math.max(1,Math.round(s/60))+" min ago":s<86400?Math.round(s/3600)+" h ago":Math.round(s/86400)+" d ago")}
+function showTries(){const all=(menuData&&menuData.try)||[],box=document.getElementById("tries");if(!all.length)return;
+box.classList.add("fade");setTimeout(()=>{box.innerHTML="";const pick=[...all].sort(()=>Math.random()-0.5).slice(0,4);
+for(const t of pick){const b=document.createElement("button");b.textContent=t.replace(/[<>]/g,"");
+b.onclick=()=>{closeMenu();const i=document.getElementById("t");i.value=t.replace(/<[^>]+>/g,"").replace(/\s+/g," ").trim()+" ";i.focus()};box.appendChild(b)}
+box.classList.remove("fade")},250)}
+function showMenu(m){menuData=m;
+const cmds=[["cal","Calendar","what's on my calendar"],["mail","Mail","any new emails"],["chat","Chat","any new chat messages"],
+["drive","Drive","what did I edit this week"],["eye","Screen","what's on my screen"],["dash","Dashboard","show my dashboard"],
+["todo","To-dos","what's on my todo list"],m.locked?["unlock","Unlock PC",null]:["lock","Lock PC",null]];
+const cb=document.getElementById("cmds");cb.innerHTML="";
+for(const [k,label,phrase] of cmds){const b=document.createElement("button");b.className="cmd";b.innerHTML=ico(k)+"<span>"+label+"</span>";
+b.onclick=phrase?()=>say(phrase,label):k==="lock"?()=>ask("Lock the PC?","JARVIS keeps working while it's locked, and Unlock PC here opens it again. Until then, screenshots show the lock screen and RustDesk needs your password.","Lock it",()=>{closeMenu();act("/lock","Lock the PC")}):()=>{closeMenu();act("/unlock","Unlock the PC")};
+cb.appendChild(b)}
+const tg=document.getElementById("toggles");tg.innerHTML="";
+for(const [label,sub,on,act1] of [["Away mode","Quiet at home, heads-ups to Chat, screen kept on",m.away,v=>act("/away?set="+(v?"on":"off"),v?"Away mode on":"Away mode off")],
+["Quiet at home","JARVIS doesn't speak aloud on the PC",m.quiet,v=>send(v?"/mute voice on":"/mute voice off",v?"Quiet at home":"Speak at home again")],
+["Focus mode","No heads-ups or offers for an hour",m.focus,v=>send(v?"focus for an hour":"stop focusing",v?"Focus mode on":"Focus mode off")]]){
+const b=document.createElement("button");b.className="tg";b.setAttribute("role","switch");b.setAttribute("aria-checked",!!on);
+b.innerHTML="<div><b></b><small></small></div><span class=\"sw\"></span>";b.querySelector("b").textContent=label;b.querySelector("small").textContent=sub;
+b.onclick=()=>{const v=b.getAttribute("aria-checked")!=="true";b.setAttribute("aria-checked",v);act1(v)};tg.appendChild(b)}
+const rc=document.getElementById("recent");rc.innerHTML="";
+for(const t of m.recent){const b=document.createElement("button");b.className="row";b.innerHTML="<div><code></code></div><i>"+'<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4.5v4h4"/></svg>'+"</i>";
+b.querySelector("code").textContent=t;b.querySelector("code").style.font="inherit";b.onclick=()=>say(t);rc.appendChild(b)}
+if(!m.recent.length)rc.innerHTML='<div class="row"><div><b>Nothing yet</b></div></div>';
+document.getElementById("activity").innerHTML=[["PC started",ago(m.booted)],["JARVIS started",ago(m.started)],["Last Chat heads-up",ago(m.last_chat)]]
+.map(([a,b])=>'<div class="fact"><span>'+a+"</span><span>"+b+"</span></div>").join("");
+const ab=document.getElementById("about");ab.innerHTML="";
+if(m.link){const b=document.createElement("button");b.className="row";b.innerHTML="<div><b>App link (has your key: share only with your own devices)</b><code></code></div><i>"+COPY+"</i>";
+b.querySelector("code").textContent=m.link.replace(/key=.*/,"key=•••••");b.onclick=()=>copy(m.link,"app link");ab.appendChild(b)}
+const v=document.createElement("div");v.className="row";v.innerHTML="<div><b>Version</b><code></code></div>";v.querySelector("code").textContent=m.version||"unknown";ab.appendChild(v);
+showTries()}
+async function loadMenu(){try{showMenu(await(await fetch("/menu?key="+encodeURIComponent(key))).json())}catch(e){}}
+const _open=openMenu;openMenu=function(){_open();loadMenu();clearInterval(tryTimer);tryTimer=setInterval(showTries,12000)};
+const _close=closeMenu;closeMenu=function(){_close();clearInterval(tryTimer)};
+document.getElementById("orb").onclick=openMenu;document.querySelector(".who").onclick=openMenu;document.getElementById("scrim").onclick=closeMenu;
 // the menu's small face mirrors the big one
 {const c2=document.getElementById("orb2"),g2=c2.getContext("2d");(function mirror(){if(document.body.classList.contains("menu")){g2.clearRect(0,0,80,80);g2.drawImage(cv,0,0,80,80)}requestAnimationFrame(mirror)})()}
 </script></body></html>
