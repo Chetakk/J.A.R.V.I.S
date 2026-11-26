@@ -20,7 +20,7 @@ import time
 
 from skills.files import FRESH, remember
 from skills.google_common import GoogleSkill, cell, clock, day_word, first_name, parse_time, person, rfc
-from skills.helpers import HOME, NTH, ORDINALS
+from skills.helpers import HOME, NTH, ORDINALS, and_list
 from system import chrome_link, desktop, fileops
 from system import google_account as google
 
@@ -40,6 +40,13 @@ FOLDER = r"(?: (?:to|into|in) (?:my |the )?(downloads|documents|desktop)(?: fold
 # a Google file's id in its link: docs.google.com/spreadsheets/d/<id>/edit, drive.google.com/file/d/<id>, ?id=<id>
 FILE_LINK = re.compile(r"docs\.google\.com/(?:document|spreadsheets|presentation|drawings)/(?:u/\d+/)?d/([\w-]{20,})|"
                        r"drive\.google\.com/(?:(?:u/\d+/)?file/d/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})")
+# a Drive list in the browser: My Drive, a folder, Shared with me, Recent, Starred
+FOLDER_VIEW = re.compile(r"drive\.google\.com/(?:drive/(?:u/\d+/)?(?:(my-drive|home|recent|starred|shared-with-me)|"
+                         r"folders/([\w-]{10,}))|(?:\?|$))")
+VIEWS = {"my-drive": ("'root' in parents", "folder,name"), "my drive": ("'root' in parents", "folder,name"),
+         "shared-with-me": ("sharedWithMe", "sharedWithMeTime desc"), "shared with me": ("sharedWithMe", "sharedWithMeTime desc"),
+         "recent": (None, "viewedByMeTime desc"), "home": (None, "viewedByMeTime desc"),
+         "starred": ("starred", "folder,name")}
 TAB_TITLE = re.compile(r"^(.+?) - Google (?:Docs|Sheets|Slides|Drawings|Drive)\b")
 DOC = r"(?:doc|docs|document|sheet|spreadsheet|slides|deck|presentation|file)"
 FIELDS = "files(id,name,mimeType,webViewLink,modifiedTime,modifiedByMeTime,owners(displayName))"
@@ -245,7 +252,7 @@ class Drive(GoogleSkill):
         word = m.group(1).lower()
         card = self.found and time.time() - self.found_at <= FRESH
         if word in ("it", "that", "this"):
-            f = self._open_file()  # the Doc or Sheet you're looking at in Chrome
+            f = self._open_file(m.group(2))  # the Doc or Sheet you're looking at, or which one of a Drive folder
             if f:
                 return self._save(f, m.group(2))
             if f is False:
@@ -275,10 +282,11 @@ class Drive(GoogleSkill):
             self._card(files, "Drive: %s" % name)  # the rest stay on the card: "download the second one"
         self._save(files[0], m.group(2))
 
-    def _open_file(self):
+    def _open_file(self, where=None):
         """The Drive file open in the front browser window (Chrome's tab link through JARVIS Link, else the Chrome or
         Firefox window title). None when no browser is on a Drive file; False when it is but the work account can't
-        reach it, and the browser showing it was asked to download it with its own sign-in instead."""
+        reach it, and the browser showing it was asked to download it with its own sign-in instead; also False when it
+        is a Drive folder: what's in it is put on a card and you're asked which one to download."""
         page = chrome_link.page() or {}
         hit = FILE_LINK.search(page.get("url") or "")
         if hit and google.connected():
@@ -287,6 +295,12 @@ class Drive(GoogleSkill):
                     fileId=hit.group(1) or hit.group(2), fields="id,name,mimeType", supportsAllDrives=True))
             except google.GoogleError:
                 pass  # another account's file (Chrome is the personal one): Chrome downloads it itself
+        view = FOLDER_VIEW.search(page.get("url") or "")
+        if view and google.connected():
+            self._ask_which(VIEWS.get(view.group(1) or "my-drive") if not view.group(2) else (
+                "'%s' in parents" % view.group(2), "folder,name"), TAB_TITLE.sub(r"\1", page.get("title") or "")
+                or "Drive", where)
+            return False
         if hit:
             self.j.executor.run("google-chrome %s" % shlex.quote(_export_link(page["url"], hit)),
                                 reply="Downloading %s in Chrome." % (TAB_TITLE.sub(r"\1", page.get("title") or "")
@@ -297,11 +311,44 @@ class Drive(GoogleSkill):
         if not win or not google.connected():
             return None
         name = TAB_TITLE.match(win.title).group(1).strip()
-        if name.lower() in ("my drive", "home", "shared with me", "recent", "starred", "google drive", "computers"):
-            self.say("That's a Drive folder, not a file. Open the file first, or say download and its name from Drive.")
+        if name.lower() in VIEWS:
+            self._ask_which(VIEWS[name.lower()], name, where)
             return False
         exact = [f for f in self.search(name, text=False) if f["name"] == name]
+        if exact and exact[0]["mimeType"] == "application/vnd.google-apps.folder" and " - Google Drive" in win.title:
+            self._ask_which(("'%s' in parents" % exact[0]["id"], "folder,name"), name, where)
+            return False
         return exact[0] if exact else None
+
+    def _ask_which(self, view, title, where, depth=0):
+        """What's in a Drive folder (view: (query, order)) on a card, and "Which one should I download?". A folder
+        picked is opened the same way; "download the fifth one" off the card works after too."""
+        query, order = view
+        got = google.run(self.api("drive", "v3").files().list(
+            q="trashed=false" + (" and %s" % query if query else ""), orderBy=order, pageSize=50, fields=FIELDS))
+        files = got.get("files") or []
+        if not files:
+            self.say("%s is empty." % title)
+            return
+        if len(files) == 1:  # nothing to choose: saved, or (a lone folder) looked into
+            if files[0]["mimeType"] != "application/vnd.google-apps.folder":
+                return self._save(files[0], where)
+            if depth < 3:
+                return self._ask_which(("'%s' in parents" % files[0]["id"], "folder,name"), files[0]["name"], where,
+                                       depth + 1)
+        self._card(files, title, limit=40)
+        folders = sum(f["mimeType"] == "application/vnd.google-apps.folder" for f in files)
+        what = and_list(x for x in ("%d file%s" % (len(files) - folders, "" if len(files) - folders == 1 else "s")
+                                    if len(files) > folders else "", "%d folder%s" % (folders, "" if folders == 1
+                                                                                     else "s") if folders else "") if x)
+        picked = self.j.choose("%s has %s%s. Which one should I download?" % (
+            title, what, " (the first 50)" if len(files) == 50 else ""), [f["name"] for f in files])
+        if not picked:
+            return
+        f = next(f for f in files if f["name"] == picked)
+        if f["mimeType"] == "application/vnd.google-apps.folder" and depth < 3:
+            return self._ask_which(("'%s' in parents" % f["id"], "folder,name"), f["name"], where, depth + 1)
+        self._save(f, where)
 
     def _save(self, f, where):
         """Save Drive file `f` to Downloads (where: "documents" / "desktop"), Google's own files as Office files."""
@@ -328,10 +375,10 @@ class Drive(GoogleSkill):
         self.say(["Saved %s to %s." % (os.path.basename(path), os.path.basename(folder)),
                   "Done, %s is in %s." % (os.path.basename(path), os.path.basename(folder))])
 
-    def _card(self, files, title):
+    def _card(self, files, title, limit=10):
         self.found, self.found_at = files, time.time()
         rows = []
-        for f in files[:10]:
+        for f in files[:limit]:
             at = parse_time(f["modifiedTime"]) if f.get("modifiedTime") else None
             owner = ((f.get("owners") or [{}])[0]).get("displayName")
             rows.append("file:%s | [%s](%s) | %s | %s" % (
