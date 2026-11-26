@@ -7,7 +7,7 @@ import time
 
 from skills import copy_between
 from skills.base import Skill
-from skills.helpers import type_into_window
+from skills.helpers import focus_claude_input, type_into_window, typing_window
 from system import accessibility, desktop
 
 
@@ -35,7 +35,8 @@ class Dictation(Skill):
         ]
 
     def start_dictation(self):
-        main_box(desktop.active_window())
+        win = typing_window()
+        focus_claude_input(win) or main_box(win)  # VS Code's Claude: its message box, not the editor
         self.dictating = True
         from voice.listen import beep
         beep()  # the same marimba family as the end sound: typing has started
@@ -57,7 +58,8 @@ class Dictation(Skill):
         self.start_dictation()
 
     def type_text(self, text):
-        main_box(desktop.active_window())
+        win = typing_window()
+        focus_claude_input(win) or main_box(win)
         text, send = with_send(text)
         type_into_window(self.say, text)
         if send:

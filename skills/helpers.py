@@ -64,13 +64,27 @@ def set_clipboard(text, kind=None):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def paste_key(say):
-    """The paste key for the focused window, or None (said why) when that's JARVIS itself."""
+def typing_window():
+    """The window to type into: the focused one, or when that's JARVIS itself (you typed in its chat, or its card took
+    the focus while you were on the phone) the window under it, brought forward. None if there's none."""
     win = desktop.active_window()
     if win and "jarvis" in win.wm_class:
+        here = desktop.current_workspace()
+        win = next((w for w in reversed(desktop.windows()) if w.workspace == here and w.title
+                    and "jarvis" not in w.wm_class), None)
+        if win:
+            desktop.focus(win)
+            time.sleep(0.3)
+    return win
+
+
+def paste_key(say):
+    """The paste key for the window to type into (typing_window), or None (said why) when there's none."""
+    win = typing_window()
+    if not win:
         say("Click where you want it typed first.")
         return None
-    return "ctrl+shift+v" if win and any(t in win.wm_class for t in TERMINALS) else "ctrl+v"
+    return "ctrl+shift+v" if any(t in win.wm_class for t in TERMINALS) else "ctrl+v"
 
 
 def type_into_window(say, text):
@@ -83,8 +97,23 @@ def type_into_window(say, text):
     typed_until = time.time() + 1.5
     set_clipboard(text)
     desktop.keys(key)
-    time.sleep(0.25)  # let the app read the clipboard before it changes back
+    time.sleep(0.6)  # let the app read the clipboard before it changes back (a busy VS Code took longer than 0.25 s)
     set_clipboard(old, kind)
+
+
+def focus_claude_input(win):
+    """In a VS Code window showing Claude Code (its title starts "Claude Code"), put the cursor in Claude's message
+    box: "Claude Code: Focus input" from the command palette, which works whatever had the focus. True if it did."""
+    if not (win and "code" in win.wm_class and (win.title or "").startswith("Claude Code")):
+        return False
+    desktop.refocus(win)  # else the palette key can go nowhere
+    desktop.keys("F1")  # the command palette
+    time.sleep(0.4)
+    type_into_window(lambda *_: None, "Claude Code: Focus input")  # after the palette's own ">"
+    time.sleep(0.4)
+    desktop.keys("Return")
+    time.sleep(0.3)
+    return True
 
 
 def file_badge(path):

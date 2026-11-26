@@ -429,6 +429,7 @@ def start_remote_control(wait=12):
         win = desktop.active_window()
         if win and "code" in win.wm_class and win.title.startswith("Claude Code"):
             time.sleep(1)
+            desktop.refocus(win)  # right after the link VS Code ignores keys until its focus changes once
             desktop.keys("Return")
             return True
         time.sleep(0.5)

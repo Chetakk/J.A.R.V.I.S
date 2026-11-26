@@ -119,6 +119,18 @@ def focus(window):
     _act("_NET_ACTIVE_WINDOW", window.id, [2, X.CurrentTime, 0])
 
 
+def refocus(window):
+    """Focus JARVIS's own window and back: VS Code ignores keys after a vscode:// link raised it (seen 27 Nov),
+    until its focus changes once. JARVIS's window is on every workspace, so nothing else moves."""
+    import time
+    mine = next((w for w in windows() if w.id != window.id and "jarvis" in w.wm_class), None)
+    if mine:
+        focus(mine)
+        time.sleep(0.3)
+    focus(window)
+    time.sleep(0.4)
+
+
 def move_to_workspace(window, number):
     _act("_NET_WM_DESKTOP", window.id, [number - 1, 2])
 
