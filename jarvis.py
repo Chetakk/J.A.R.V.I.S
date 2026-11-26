@@ -150,6 +150,9 @@ ABILITIES = (
 
 # A meaning-match guess that starts one of these is asked about first (handle).
 OPENS = re.compile(r"^(?:open|launch|pull up|go to)\b", re.IGNORECASE)
+# "rustdesk is not working": a problem to look into, never guessed as "open rustdesk"
+COMPLAINT = re.compile(r"\b(?:(?:not|isn'?t|aren'?t|wasn'?t|stopped|stops) (?:working|workin|running|loading|connecting|responding|opening)|(?:doesn'?t|does not|don'?t|won'?t|wont|will not|can'?t|cannot) (?:work|connect|load|open|start))\b",
+                       re.IGNORECASE)
 
 # Claude's one "do" phrase matched nothing: sent back once with this (_claude_done).
 RETRY_NOTE = ("\n\n[JARVIS: your \"do\" phrase \"%s\" matched none of its abilities. Pick the closest example "
@@ -674,6 +677,8 @@ class Jarvis:
             return True
         # Same meaning, other words: rewritten to a phrase JARVIS knows, then handled again.
         phrase, score = self.intents.match(text) if self.intents and not self._rewording else (None, 0)
+        if phrase and OPENS.match(phrase) and COMPLAINT.search(text):
+            phrase = None
         if phrase and OPENS.match(phrase) and not OPENS.match(text) and score < 0.99 and not self.from_claude:
             # A guess that opens a file, site or app, when you didn't say "open" yourself: asked first ("show me recent
             # shared files" opened one).
