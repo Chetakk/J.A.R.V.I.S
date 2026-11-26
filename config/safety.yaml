@@ -20,6 +20,10 @@ auto:
   - python3 ~/Projects/Notepad/notepad.py $                 # your Notepad app (open_text_editor)
   - systemctl --user start --no-block contrib-sync.service $ # mirror work GitHub contributions (contrib_sync)
   - upower --dump                                           # read-only: mouse/keyboard battery
+  - systemctl status                                        # read-only: is a service running (works from the phone too)
+  - systemctl --user status
+  - systemctl is-active
+  - systemctl --user is-active
   - xdotool getactivewindow getwindowname $                 # read-only: the focused window's title
   - google-chrome
   - firefox
