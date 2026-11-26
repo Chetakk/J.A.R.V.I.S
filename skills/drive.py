@@ -10,15 +10,18 @@ shared Doc, Sheet or file is said ("Rahul shared Budget 2026, a sheet, with you"
 google share_alerts: false turns it off). Shared links pasted into Chat or mail come with those messages instead.
 
 "Download the second one" (or "save it to my documents") off the last Drive card saves it to Downloads, a Doc, Sheet
-or Slides as .docx / .xlsx / .pptx, never over a file there; then the files skill takes it as "it"."""
+or Slides as .docx / .xlsx / .pptx, never over a file there; then the files skill takes it as "it". "Download this" /
+"download that sheet" takes the Doc, Sheet, Slides or Drive file open in Chrome first (its link, else its window
+title), and "download the budget sheet from drive" finds it first."""
 import os
 import re
+import shlex
 import time
 
 from skills.files import FRESH, remember
 from skills.google_common import GoogleSkill, cell, clock, day_word, first_name, parse_time, person, rfc
 from skills.helpers import HOME, NTH, ORDINALS
-from system import fileops
+from system import chrome_link, desktop, fileops
 from system import google_account as google
 
 KINDS = {"document": "doc", "spreadsheet": "sheet", "presentation": "slides", "folder": "folder", "pdf": "PDF",
@@ -34,6 +37,10 @@ OFFICE = {"application/vnd.google-apps.document": ("application/vnd.openxmlforma
                                                        "presentationml.presentation", ".pptx"),
           "application/vnd.google-apps.drawing": ("application/pdf", ".pdf")}
 FOLDER = r"(?: (?:to|into|in) (?:my |the )?(downloads|documents|desktop)(?: folder)?)?"
+# a Google file's id in its link: docs.google.com/spreadsheets/d/<id>/edit, drive.google.com/file/d/<id>, ?id=<id>
+FILE_LINK = re.compile(r"docs\.google\.com/(?:document|spreadsheets|presentation|drawings)/(?:u/\d+/)?d/([\w-]{20,})|"
+                       r"drive\.google\.com/(?:(?:u/\d+/)?file/d/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{20,})")
+TAB_TITLE = re.compile(r"^(.+?) - Google (?:Docs|Sheets|Slides|Drawings|Drive)\b")
 DOC = r"(?:doc|docs|document|sheet|spreadsheet|slides|deck|presentation|file)"
 FIELDS = "files(id,name,mimeType,webViewLink,modifiedTime,modifiedByMeTime,owners(displayName))"
 SHARED = "files(id,name,mimeType,webViewLink,modifiedTime,sharedWithMeTime,owners(displayName),sharingUser(displayName,emailAddress))"
@@ -84,7 +91,10 @@ class Drive(GoogleSkill):
              % DOC, self.read),
             (r"(?:download|save|get) (?:the |number )?%s(?: one| file| doc| sheet| link| result)?%s" % (NTH, FOLDER),
              self.download),
-            (r"(?:download|save) (it|that|this)(?: one| file| doc| sheet)?%s" % FOLDER, self.download),
+            (r"(?:download|save) (it|that|this)(?: one| file| doc| document| sheet| spreadsheet| slides| deck| pdf|"
+             r" google (?:doc|sheet|slides))?(?: from (?:my |the |google )?drive)?%s" % FOLDER, self.download),
+            (r"(?:download|save) (?:the |my )?(.+?) (?:from|in|off|on) (?:my |the |google )?drive%s" % FOLDER,
+             self.download_named),
         ]
 
     def find(self, m):
@@ -232,20 +242,72 @@ class Drive(GoogleSkill):
     def download(self, m):
         """"download the second one" from the last Drive card, into Downloads (or Documents / Desktop), never over a
         file there. Then it's "it" for the files skill: "rename it to budget", "move it to documents"."""
-        if not self.found or time.time() - self.found_at > FRESH:
-            return False  # no Drive card just now: someone else's "save the second one"
         word = m.group(1).lower()
+        card = self.found and time.time() - self.found_at <= FRESH
+        if word in ("it", "that", "this"):
+            f = self._open_file()  # the Doc or Sheet you're looking at in Chrome
+            if f:
+                return self._save(f, m.group(2))
+            if f is False:
+                return
+        if not card:
+            return False  # no Drive card just now: someone else's "save the second one"
         n = ORDINALS.get(word) or (int(word) if word.isdigit() else 1 if len(self.found) == 1 else 0)
         if not n or abs(n) > len(self.found) and n != -1:
             if not n:
-                return False  # "download it" with several on the card: which one?
+                self.say("There are %d on the card. Which one? Say download the first one, or the second." %
+                         len(self.found))
+                return
             self.say("There are only %d on the card." % len(self.found))
             return
-        f = self.found[n - 1 if n > 0 else -1]
+        return self._save(self.found[n - 1 if n > 0 else -1], m.group(2))
+
+    def download_named(self, m):
+        """"download the budget sheet from drive": the best match in Drive, saved."""
+        if not google.connected():
+            return False
+        name = re.sub(r"\s+%s$" % DOC, "", m.group(1).strip(), flags=re.I) or m.group(1)
+        files = [f for f in self.search(name) if f["mimeType"] != "application/vnd.google-apps.folder"]
+        if not files:
+            self.say("Nothing in your Drive called %s." % name)
+            return
+        if len(files) > 1:
+            self._card(files, "Drive: %s" % name)  # the rest stay on the card: "download the second one"
+        self._save(files[0], m.group(2))
+
+    def _open_file(self):
+        """The Drive file open in the front browser window (Chrome's tab link through JARVIS Link, else the Chrome or
+        Firefox window title). None when no browser is on a Drive file; False when it is but the work account can't
+        reach it, and the browser showing it was asked to download it with its own sign-in instead."""
+        page = chrome_link.page() or {}
+        hit = FILE_LINK.search(page.get("url") or "")
+        if hit and google.connected():
+            try:
+                return google.run(self.api("drive", "v3").files().get(
+                    fileId=hit.group(1) or hit.group(2), fields="id,name,mimeType", supportsAllDrives=True))
+            except google.GoogleError:
+                pass  # another account's file (Chrome is the personal one): Chrome downloads it itself
+        if hit:
+            self.j.executor.run("google-chrome %s" % shlex.quote(_export_link(page["url"], hit)),
+                                reply="Downloading %s in Chrome." % (TAB_TITLE.sub(r"\1", page.get("title") or "")
+                                                                     or "it"))
+            return False
+        win = next((w for w in reversed(desktop.windows()) if ("chrome" in w.wm_class or "firefox" in w.wm_class)
+                    and TAB_TITLE.match(w.title or "")), None)
+        if not win or not google.connected():
+            return None
+        name = TAB_TITLE.match(win.title).group(1).strip()
+        if name.lower() in ("my drive", "home", "shared with me", "recent", "starred", "google drive", "computers"):
+            self.say("That's a Drive folder, not a file. Open the file first, or say download and its name from Drive.")
+            return False
+        exact = [f for f in self.search(name, text=False) if f["name"] == name]
+        return exact[0] if exact else None
+
+    def _save(self, f, where):
+        """Save Drive file `f` to Downloads (where: "documents" / "desktop"), Google's own files as Office files."""
         if f["mimeType"] == "application/vnd.google-apps.folder" or (
                 f["mimeType"].startswith("application/vnd.google-apps.") and f["mimeType"] not in OFFICE):
-            self.say("%s is a %s, I can't download that. Say open link number %d." % (f["name"], _kind(f),
-                                                                                       self.found.index(f) + 1))
+            self.say("%s is a %s, I can't download that." % (f["name"], _kind(f)))
             return
         drive = self.api("drive", "v3")
         mime, ext = OFFICE.get(f["mimeType"], (None, ""))
@@ -253,7 +315,7 @@ class Drive(GoogleSkill):
         data = google.run(drive.files().export(fileId=f["id"], mimeType=mime) if mime else
                           drive.files().get_media(fileId=f["id"]))
         folder = os.path.join(HOME, {"documents": "Documents", "desktop": "Desktop"}.get(
-            (m.group(2) or "").lower(), "Downloads"))
+            (where or "").lower(), "Downloads"))
         os.makedirs(folder, exist_ok=True)
         name = os.path.basename(f["name"].replace("/", "-")).lstrip(".") or "drive file"
         path = fileops.free_name(os.path.join(folder, name if name.lower().endswith(ext) else name + ext))
@@ -278,6 +340,16 @@ class Drive(GoogleSkill):
                 "" if at is None else clock(at) if day_word(at) == "today" else day_word(at)))
         self.j.show({"id": "drive", "title": title, "text": "```rows\n%s\n```" % "\n".join(rows),
                      "items": ["open link number %d" % i for i in range(1, len(rows) + 1)]})  # a link per row
+
+
+def _export_link(url, hit):
+    """The link that downloads the Google file in `url` as an Office file (or as it is), in the browser itself."""
+    fid = hit.group(1) or hit.group(2)
+    for kind, tail in (("document", "export?format=docx"), ("spreadsheets", "export?format=xlsx"),
+                       ("presentation", "export/pptx"), ("drawings", "export/pdf")):
+        if "/%s/" % kind in url:
+            return url[:hit.end()] + "/" + tail
+    return "https://drive.google.com/uc?export=download&id=%s" % fid
 
 
 def _badge(f):
