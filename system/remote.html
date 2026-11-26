@@ -65,9 +65,8 @@ max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;transition:transfor
 .sheet>*{flex-shrink:0}  /* scroll, never squash the sections to fit */
 body.menu .scrim{opacity:1;pointer-events:auto}body.menu .sheet{transform:none}
 .grab{width:38px;height:5px;border-radius:3px;background:rgba(0,0,0,.18);margin:0 auto}
-.sh-head{display:flex;align-items:center;gap:12px}.sh-head canvas{width:40px;height:40px;border-radius:50%;background:#0c0c0e}
-.sh-head b{display:block;font-weight:600;letter-spacing:.24em;font-size:13px}.sh-head span{color:var(--dim);font-size:12.5px}
 .sh-label{font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:-6px}
+#sh-sub{margin-left:0;text-transform:none;letter-spacing:0;font-weight:500;font-size:12.5px}#sh-sub:before{content:"· "}
 .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .chip{background:var(--chip);border:1px solid var(--chipline);border-radius:16px;padding:10px 6px;display:flex;flex-direction:column;
 align-items:center;gap:6px;text-align:center;font-size:12.5px;min-width:0}
@@ -106,6 +105,20 @@ font-size:11.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;c
 max-width:340px;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,.2)}
 .ask h3{margin:0;font-size:17px}.ask p{margin:0;color:var(--dim);font-size:14px;line-height:1.45}
 .ask .btns{justify-content:flex-end}.ask .btns button{padding:9px 16px}
+/* wider screens: the chat in a readable column; from 900px the face menu is a panel that stays open on the right */
+@media (min-width:640px){
+#log,footer,header{padding-left:max(24px,calc((100% - 760px)/2));padding-right:max(24px,calc((100% - 760px)/2))}
+.m{max-width:72%}.answers button{padding:10px 0}}
+@media (min-width:900px){
+body{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,30vw,420px);grid-template-rows:auto minmax(0,1fr) auto}
+header,#log,footer{grid-column:1}#log{grid-row:2}
+.sheet{position:relative;grid-column:2;grid-row:1/-1;transform:none;max-height:none!important;height:100dvh;border-radius:0;
+border-top:0;border-left:1px solid var(--gline);box-shadow:none;padding:20px 22px 24px;transition:none;background:rgba(246,246,244,.55)}
+.grab,.scrim{display:none}
+#orb,.who{cursor:default}
+button:hover{border-color:rgba(0,0,0,.22)}.row:hover,.tg:hover{background:rgba(0,0,0,.04)}
+.icons{justify-content:center;gap:14px}
+#log:empty:before{content:"Ask JARVIS anything, or pick a command on the right.";margin:auto;color:var(--dim);font-size:15px}}
 @media (prefers-reduced-motion:reduce){.sheet,.scrim,.toast,.tries{transition:none}}
 </style></head><body>
 <header class="glass"><canvas id="orb" width="112" height="112"></canvas>
@@ -130,8 +143,7 @@ max-width:340px;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-label="JARVIS menu" aria-modal="true">
 <div class="grab"></div>
-<div class="sh-head"><canvas id="orb2" width="80" height="80"></canvas><div><b>J.A.R.V.I.S</b><span id="sh-sub">checking the PC…</span></div></div>
-<div class="sh-label">The PC</div>
+<div class="sh-label">The PC <span id="sh-sub">checking…</span></div>
 <div class="chips" id="chips"></div>
 <div class="sh-label">Connect from another device</div>
 <div class="rows" id="rows"></div>
@@ -469,6 +481,10 @@ document.querySelectorAll(".fold").forEach(b=>{const id=b.dataset.for,box=docume
 try{const v=localStorage.getItem("fold-"+id);if(v!==null)shut=v==="1"}catch(e){}
 const set=v=>{shut=v;box.hidden=v;b.setAttribute("aria-expanded",!v);try{localStorage.setItem("fold-"+id,v?"1":"0")}catch(e){}};
 set(shut);b.onclick=()=>set(!shut)});
-// the menu's small face mirrors the big one
-{const c2=document.getElementById("orb2"),g2=c2.getContext("2d");(function mirror(){if(document.body.classList.contains("menu")){g2.clearRect(0,0,80,80);g2.drawImage(cv,0,0,80,80)}requestAnimationFrame(mirror)})()}
+// wide screens: the menu is always shown beside the chat, so it loads now and keeps itself up to date
+const wide=matchMedia("(min-width:900px)");
+function sidePanel(){if(!wide.matches)return;closeMenu();loadInfo();loadMenu();clearInterval(tryTimer);tryTimer=setInterval(showTries,12000)}
+wide.addEventListener?wide.addEventListener("change",sidePanel):wide.addListener(sidePanel);sidePanel();
+setInterval(()=>{if(wide.matches){loadInfo();loadMenu()}},60000);
+const _close2=closeMenu;closeMenu=function(){_close2();if(wide.matches){clearInterval(tryTimer);tryTimer=setInterval(showTries,12000)}};
 </script></body></html>
