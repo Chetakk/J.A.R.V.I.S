@@ -285,7 +285,8 @@ const p=t%5,blinkAt=Math.floor(t/5)%3===0?[0,0.32]:[0];let shut=0;
 for(const at of blinkAt){const q=(p-at)/0.16;if(q>=0&&q<1)shut=1-Math.abs(2*q-1)}
 const g=t%13,side=Math.floor(t/13)%2?1:-1,look=side*ease(Math.min((g-7)/0.3,(9-g)/0.3));
 petEyes(c,cx+look*r*0.13,cy,r,1-shut,0.78+0.22*(0.5-0.5*Math.cos(t*Math.PI/2)),layers,t,t/2)}
-const loadBlink=t=>{const q=(t%1.1)/0.22;return q<1?Math.abs(2*q-1):1};  // loading: a steady blink every 1.1 s
+// loading: trying to wake up: struggles half open, droops, sinks shut, rests, tries again (2.6 s a round)
+const loadBlink=t=>{const p=t%2.6,top=0.72;if(p<0.9)return top*ease(p/0.9);if(p<1.6)return top-0.12*Math.sin((p-0.9)/0.7*Math.PI);if(p<2.2)return top*(1-ease((p-1.6)/0.6));return 0};
 function core(c,cx,cy,rad,a){const g=c.createRadialGradient(cx,cy,0,cx,cy,rad*2.2);g.addColorStop(0,`rgba(255,255,255,${a})`);
 g.addColorStop(0.45,`rgba(255,255,255,${a*0.5})`);g.addColorStop(1,"rgba(255,255,255,0)");c.fillStyle=g;c.beginPath();c.arc(cx,cy,rad*2.2,0,7);c.fill()}
 function inside(c,s,cx,cy,r,t,layers){const tau=Math.PI*2;
