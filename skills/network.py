@@ -167,7 +167,8 @@ def _upload(show):
             if time.time() - start > SPEED_SECONDS:
                 break
         took = time.time() - start
-        conn.getresponse().read()
+        if sent == SPEED_UP:  # cut short on a slow line: the server still waits for the rest, so no reply would come
+            conn.getresponse().read()
     finally:
         conn.close()
     return sent * 8 / max(0.001, took) / 1e6
