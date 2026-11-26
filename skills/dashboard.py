@@ -57,7 +57,7 @@ class Dashboard(Skill):
              r"what tasks are running|(?:are there )?any (?:tasks|jobs) running|"
              r"(?:let me |can i |i (?:want|wanna|would like|'d like) to )?(?:see|look at|check) (?:my |the |your )?"
              r"dashboard|(?:go|take me|switch) (?:back )?to (?:my |the )?dashboard", lambda m: self.show()),
-            (r"(?:close|hide|remove|dismiss|get rid of|stop showing(?: me)?) (?:the |my |your )?(?:dashboard|task ?board)",
+            (r"(?:close|hide|remove|dismiss|get rid of|stop showing(?: me)?) (?:the |my |your )?(?:dashboard|task ?board)(?: card)?",
              lambda m: self.close()),
         ]
 
@@ -75,6 +75,8 @@ class Dashboard(Skill):
             self.say("The dashboard isn't open.")
             return
         ui.close_card(CARD_ID)
+        if self.j.source == "remote":  # at the desk you see it go
+            self.say("Closed the dashboard.")
 
     def _keep_fresh(self, shown):
         """Update the card while it's on screen; stop once it's closed or another card replaces it."""

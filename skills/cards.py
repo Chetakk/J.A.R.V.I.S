@@ -249,10 +249,14 @@ class Cards(Skill):
         if not (self.j.ui and self.j.ui.card_visible()):
             return False  # no cards up: "close them all" is about windows
         self.j.ui.close_card(every=True)
+        if self.j.source == "remote":
+            self.say("Closed all the cards.")
 
     def close_named(self, m):
         """"Remove the weather card": the open card whose title (or id) has that name; "close this card": the current."""
         name, ui = m.group("name").lower().strip(), self.j.ui
+        if name in ("last", "latest", "newest", "current", "top", "open"):  # "close the last card": the one in front
+            name = ""
         cards = ui.open_cards() if ui else []
         card = next((c for c in cards if name in (c.get("title") or "").lower() or name == c.get("id")), None) \
             if name else self._card()
@@ -264,6 +268,9 @@ class Cards(Skill):
         else:
             ui.use_card(card)
             ui.close_card()  # the one just used
+        if self.j.source == "remote":  # at the desk you see it go
+            self.say("Closed the %s card." % (card.get("title") or name or "") if card.get("title") or name
+                     else "Closed it.")
 
     def newest(self, m):
         """"Show the last card": the newest one again, like "show the card"."""

@@ -1974,7 +1974,8 @@ def main():
         jarvis.skills.proactive.note(key, line, why)
     jarvis.speaker.say(persona.greeting(jarvis.settings, jarvis.memory, [line for _, line, _ in ups]))
     jarvis.memory.seen()
-    if jarvis.ui:  # the dashboard comes up with JARVIS (quietly: the greeting is the spoken part)
+    if jarvis.ui and not os.path.exists(remote.AWAY_FILE):  # the dashboard comes up with JARVIS (quietly: the greeting is
+        # the spoken part); not while you're away, where it would only cover the screen RustDesk and screenshots show
         threading.Thread(target=jarvis.skills.dashboard.show, kwargs={"speak": False}, name="dashboard",
                          daemon=True).start()
     threading.Thread(target=watch, args=(jarvis,), daemon=True).start()
