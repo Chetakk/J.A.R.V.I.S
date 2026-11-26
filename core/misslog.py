@@ -21,8 +21,15 @@ def log(text, outcome, guess=None, score=None):
 
 
 def read(path=None):
+    """The entries, oldest first; a broken line (half-written, or zeros after a power cut) is skipped."""
+    rows = []
     try:
-        with open(path or PATH, encoding="utf-8") as f:
-            return [json.loads(line) for line in f if line.strip()]
+        with open(path or PATH, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    rows.append(json.loads(line.strip("\x00")))
+                except ValueError:
+                    pass
     except OSError:
         return []
+    return rows
