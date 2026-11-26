@@ -1,5 +1,6 @@
 """Windows and workspaces: switch workspace, move, maximise, snap left/right, close, focus an app."""
 import re
+import subprocess
 
 from skills.base import Skill
 from skills.helpers import and_list, NTH, ORDINALS
@@ -25,6 +26,9 @@ class Windows(Skill):
 
     def patterns(self):
         return [
+            # "show me workspaces", "all workspaces", "what's on my workspaces": a card of all of them (+ the overview)
+            (r"(?:(?:show|list|open)(?: me)? |what'?s (?:open )?on |what is (?:open )?on )?(?:all |the |my |all the |all my )?"
+             r"(?:the )?workspaces(?: overview)?|workspace overview", self.overview),
             # "go to workspace 3", "take it to the next workspace", "previous workspace", "the third one workspace"
             (r"(?:(?:switch|go|jump|take|bring|show)(?: me| it| us| you)?(?: over)? to )?(?:the )?"
              r"(?:workspace (?:number )?(\w+)|(\w+)(?: one)? workspace)", self.workspace),
@@ -42,6 +46,28 @@ class Windows(Skill):
         if not n:
             return False
         self._go(n)
+
+    def overview(self, m):
+        """A card of every workspace and what's open on it, a Go button each; at the desk GNOME's overview opens too."""
+        count = desktop.workspace_count()
+        count = count if count < 99 else max([w.workspace for w in desktop.windows()] + [1])
+        on = {}
+        for w in desktop.windows():
+            if w.workspace and w.title and "jarvis" not in w.wm_class:
+                on.setdefault(w.workspace, []).append(_app_name(w.title))
+        here = desktop.current_workspace()
+        rows = ["- **%d**%s · %s" % (n, " (you're here)" if n == here else "",
+                                     ", ".join(dict.fromkeys(on[n])) if n in on else "empty") for n in range(1, count + 1)]
+        self.j.show({"id": "workspaces", "title": "Workspaces", "text": "\n".join(rows),
+                     "choices": [{"label": "Go to %d" % n, "do": "go to workspace %d" % n}
+                                 for n in range(1, count + 1) if n != here]})
+        used = [n for n in range(1, count + 1) if n in on]
+        self.say("%d of %d workspaces have something open%s." % (
+            len(used), count, ": %s" % and_list("%d %s" % (n, on[n][0].split(" (")[0]) for n in used[:4]) if used else ""))
+        if self.j.source != "remote":  # at the desk, GNOME's own view of them all
+            subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.Shell", "--object-path", "/org/gnome/Shell",
+                            "--method", "org.freedesktop.DBus.Properties.Set", "org.gnome.Shell", "OverviewActive",
+                            "<true>"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
     def _go(self, n):
         """Switch to workspace n; from the phone, say so and what's on it (at the desk you can see it)."""
@@ -136,6 +162,15 @@ class Windows(Skill):
         if not win:
             return False
         desktop.focus(win)
+
+
+def _app_name(title):
+    """"Claude Code - AI-Process-Engineer - Visual Studio Code" -> "Visual Studio Code (AI-Process-Engineer)"."""
+    parts = [p.strip() for p in title.split(" - ") if p.strip()]
+    if len(parts) < 2:
+        return title[:40]
+    detail = parts[-2] if len(parts) >= 3 else parts[0]
+    return "%s (%s)" % (parts[-1], detail[:30] + ("…" if len(detail) > 30 else ""))
 
 
 def _number(word, base=None):
