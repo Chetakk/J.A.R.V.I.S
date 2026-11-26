@@ -119,8 +119,21 @@ border-top:0;border-left:1px solid var(--gline);box-shadow:none;padding:20px 22p
 button:hover{border-color:rgba(0,0,0,.22)}.row:hover,.tg:hover{background:rgba(0,0,0,.04)}
 .icons{justify-content:center;gap:14px}
 #log:empty:before{content:"Ask JARVIS anything, or pick a command on the right.";margin:auto;color:var(--dim);font-size:15px}}
+/* opening: the big face from the app's splash, blinking, until JARVIS answers */
+#splash{position:fixed;inset:0;z-index:50;background:var(--bg);transition:background-color .45s ease}
+#splash canvas{position:fixed;left:50%;top:var(--cy,50%);width:min(42.8vw,200px);height:min(42.8vw,200px);border-radius:50%;background:#0c0c0e;
+box-shadow:0 10px 40px rgba(0,0,0,.18);transform:translate(-50%,-50%);transition:transform .45s cubic-bezier(.3,.7,.2,1),box-shadow .45s}
+#splash.gone{background-color:transparent;pointer-events:none}
+body.opening #orb{visibility:hidden}  /* the opening face becomes this one: never two at once */
 @media (prefers-reduced-motion:reduce){.sheet,.scrim,.toast,.tries{transition:none}}
 </style></head><body>
+<div id="splash"><canvas id="orb0" width="352" height="352"></canvas></div>
+<script>{  // where Android's splash put the face: 42.8% of the screen's width (CSS above), in the middle of the whole
+// screen; the page starts below the status bar and above the gesture bar, the status bar the taller (about 2:1)
+const app=matchMedia("(display-mode: standalone)").matches,bars=screen.height-innerHeight;
+if(app&&bars>0&&bars<200)document.getElementById("orb0").style.setProperty("--cy",(innerHeight/2-bars/6)+"px");
+document.body.classList.add("opening");
+setTimeout(()=>window.splashDone?splashDone():(document.getElementById("splash").remove(),document.body.classList.remove("opening")),6000)}</script>
 <header class="glass"><canvas id="orb" width="112" height="112"></canvas>
 <div class="who"><b>J.A.R.V.I.S</b><span id="state">connecting…</span></div></header>
 <div id="log"></div>
@@ -326,6 +339,19 @@ if(p<1){for(const [s,a,sc] of [[face.from,1-p,1+0.06*p],[face.state,p,0.88+0.12*
 else inside(c,face.state,cx,cy,r,t,layers);
 requestAnimationFrame(draw)}
 requestAnimationFrame(draw);
+// opening screen: normal quick blinks (the first right away) until the first answer, at least 0.6 s, then it fades
+{const sp=document.getElementById("splash"),c=document.getElementById("orb0").getContext("2d"),T0=performance.now()/1000;
+let done=false;
+(function frame(){if(done)return;const t=performance.now()/1000-T0,W=352,cx=W/2,r=W/2-3,tau=Math.PI*2,p=(t+0.95)%1.4,q=(p-1.1)/0.18;
+c.clearRect(0,0,W,W);const g=c.createRadialGradient(cx,cx-r*0.35,0,cx,cx,r);g.addColorStop(0,"rgba(255,255,255,.10)");g.addColorStop(1,"rgba(255,255,255,.025)");
+c.fillStyle=g;c.beginPath();c.arc(cx,cx,r,0,tau);c.fill();
+petEyes(c,cx,cx,r,q>=0&&q<1?Math.abs(2*q-1):1,1,[],t,t/2);requestAnimationFrame(frame)})();
+// then it shrinks into the header, where the live face takes over: one face all along
+window.splashDone=()=>{if(done||sp.classList.contains("gone"))return;
+setTimeout(()=>{const big=document.getElementById("orb0"),a=big.getBoundingClientRect(),b=document.getElementById("orb").getBoundingClientRect();
+big.style.transform="translate(-50%,-50%) translate("+(b.left+b.width/2-a.left-a.width/2)+"px,"+(b.top+b.height/2-a.top-a.height/2)+"px) scale("+b.width/a.width+")";
+big.style.boxShadow="0 4px 18px rgba(0,0,0,.18)";sp.classList.add("gone");
+setTimeout(()=>{done=true;document.body.classList.remove("opening");sp.remove()},470)},Math.max(0,600-(performance.now()/1000-T0)*1000))}}
 // --- chat ---
 function add(text,who){const d=document.createElement("div");d.className="m "+who;d.textContent=text;
 log.appendChild(d);log.scrollTop=log.scrollHeight}
@@ -385,6 +411,7 @@ async function poll(){try{const r=await(await fetch("/log?key="+encodeURICompone
 const items=r.said.map(([at,t])=>[at,()=>add(t,"j")]).concat(r.cards.map(([at,c])=>[at,()=>card(c)]));
 items.sort((a,b)=>a[0]-b[0]);for(const [at,show] of items){show();since=Math.max(since,at)}
 setFace(r.state||"idle",r.layers);away.setAttribute("aria-pressed",!!r.away)}catch(e){setFace("offline",null)}
+splashDone();
 setTimeout(poll,1000)}
 poll();
 
