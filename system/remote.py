@@ -59,6 +59,19 @@ def start(jarvis):
                          daemon=True).start()
 
 
+HISTORY = os.path.expanduser("~/.local/share/jarvis/chat.json")  # the chat window's last 50 lines (ui/window.py)
+
+
+def history():
+    """[(who, text, when)] of the chat so far, yours and JARVIS's and Claude's, for the page to open with."""
+    try:
+        with open(HISTORY) as f:
+            rows = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return [r for r in rows if isinstance(r, list) and len(r) == 3 and r[0] in ("you", "jarvis", "claude")]
+
+
 def said_since(jarvis, since):
     """[(when, text)] JARVIS said after `since` (its speech history keeps the last 12)."""
     return [(at, text) for at, text in list(jarvis.speaker.history) if at > since]
@@ -345,6 +358,8 @@ def serve(jarvis, port):
                     {"said": said_since(jarvis, since), "cards": cards_since(since), "now": time.time(),
                      "quiet": bool(jarvis.speaker.muted), "away": os.path.exists(AWAY_FILE),
                      **face(jarvis)}).encode())
+            elif url.path == "/history":
+                self._send(200, "application/json", json.dumps(history()).encode())
             elif url.path == "/menu":
                 self._send(200, "application/json", json.dumps(menu(jarvis, secret)).encode())
             elif url.path == "/info":

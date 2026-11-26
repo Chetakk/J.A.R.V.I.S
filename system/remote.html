@@ -413,6 +413,10 @@ items.sort((a,b)=>a[0]-b[0]);for(const [at,show] of items){show();since=Math.max
 setFace(r.state||"idle",r.layers);away.setAttribute("aria-pressed",!!r.away)}catch(e){setFace("offline",null)}
 splashDone();
 setTimeout(poll,1000)}
+// the chat so far (yours and JARVIS's last 50 lines), then what's new from here on
+fetch("/history?key="+encodeURIComponent(key)).then(r=>r.json()).then(rows=>{const first=log.firstChild;
+for(const [who,text,at] of rows)if(at<since){const d=document.createElement("div");d.className="m "+(who==="you"?"u":"j");
+d.style.animation="none";d.textContent=text;log.insertBefore(d,first)}log.scrollTop=log.scrollHeight}).catch(()=>{});
 poll();
 
 // --- face menu ---
