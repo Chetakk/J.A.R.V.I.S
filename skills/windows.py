@@ -2,7 +2,7 @@
 import re
 
 from skills.base import Skill
-from skills.helpers import NTH, ORDINALS
+from skills.helpers import and_list, NTH, ORDINALS
 from skills.screen import front_window
 from system import desktop
 
@@ -41,12 +41,25 @@ class Windows(Skill):
         n = _number(m.group(1) or m.group(2))
         if not n:
             return False
+        self._go(n)
+
+    def _go(self, n):
+        """Switch to workspace n; from the phone, say so and what's on it (at the desk you can see it)."""
+        count = desktop.workspace_count()
+        if n > count:
+            return self.fail("There are only %d workspaces." % count)
         desktop.switch_to(n)
+        if self.j.source == "remote":
+            apps = list(dict.fromkeys(w.title.rsplit(" - ", 1)[-1] for w in desktop.windows()
+                                      if w.workspace == n and w.title and "jarvis" not in w.wm_class))
+            self.say("On workspace %d%s." % (n, ": %s" % and_list(apps[:4]) if apps else ", it's empty"))
 
     def move_window(self, m):
         target, word = m.group(1), (m.group(2) or m.group(3)).lower()
         if word not in ("next", "previous") and not _number(word):  # not a workspace: someone else's request
             return False
+        if target and target.lower() in ("me", "us", "yourself"):  # "move me to workspace 3": go there
+            return self._go(_number(word))
         if target and NTH_WINDOW.fullmatch(target):
             here = desktop.current_workspace()
             wins = [w for w in desktop.windows(stacking=False) if w.workspace == here and "jarvis" not in w.wm_class]
@@ -60,14 +73,26 @@ class Windows(Skill):
             win = desktop.find_window(target)
             if not win:
                 return self.fail("I don't see %s open." % target)
-        else:
+        else:  # the window in front, never JARVIS's own (from the phone it's often JARVIS's card that has the focus)
             win = desktop.active_window()
+            if not win or "jarvis" in win.wm_class:
+                here = desktop.current_workspace()
+                win = next((w for w in reversed(desktop.windows()) if w.workspace == here and w.title
+                            and "jarvis" not in w.wm_class), None)
+            if not win:
+                return self.fail("I don't see a window here to move.")
         n = _number(word, win.workspace) if win else None
         if not n:
             return False
+        count = desktop.workspace_count()
+        if n > count:
+            return self.fail("There are only %d workspaces." % count)
         desktop.move_to_workspace(win, n)
-        self.say(["Moved it to workspace %d." % n,
-                  "Off it goes to workspace %d." % n, "It's on workspace %d now." % n])
+        name = win.title.rsplit(" - ", 1)[-1] if win.title else "It"
+        if not target:  # "move this to workspace 3": you go with it, so it's still in front of you
+            desktop.switch_to(n)
+            desktop.focus(win)
+        self.say(["Moved %s to workspace %d." % (name, n), "%s is on workspace %d now." % (name, n)])
 
     def window_state(self, m):
         action = m.group(1).lower().replace(" ", "")

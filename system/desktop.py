@@ -181,6 +181,17 @@ def unresponsive(wins, seconds=2.0):
         return []
 
 
+def workspace_count():
+    """How many workspaces there are (GNOME's fixed number)."""
+    try:
+        d = display.Display()
+        n = (_prop(d, d.screen().root, "_NET_NUMBER_OF_DESKTOPS") or [99])[0]
+        d.close()
+        return n
+    except Exception:
+        return 99  # can't tell: don't turn any number away
+
+
 def current_workspace():
     """The workspace you're on (1-based)."""
     try:
