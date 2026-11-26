@@ -34,7 +34,7 @@ except ImportError:
 from core import context, learned, misslog, numbers, outcomes, persona, teaching, undo, verify
 from system import apps, audio, calls, desktop, remote, watchdog
 from system.browser import Browser
-from claude.bridge import WORKSPACE, Claude, ClaudeError, Stopped, open_in_vscode
+from claude.bridge import WORKSPACE, Claude, ClaudeError, Stopped, open_in_vscode, start_remote_control
 from core.executor import Executor
 from skills import Skills, files, registry
 from skills.media import something_playing
@@ -103,6 +103,10 @@ TERMINALS = ("terminal", "kitty", "konsole", "xterm", "tilix", "alacritty", "ter
 # "open another chrome", "launch a new vs code window": a second window even though one is open
 ANOTHER = re.compile(r"^(open|launch|start|fire up|bring up) (?:another|a new|new|a second|one more) (.+?)(?: window)?$",
                      re.IGNORECASE)
+# Claude Code's Remote Control, in a new VS Code Claude chat: "start remote control", "turn on claude remote control"
+REMOTE_CONTROL = re.compile(r"^(?:(?:please |can you |jarvis,? )?(?:start|turn on|switch on|enable|open|begin|set up)(?: the| a)? "
+                            r"(?:claude(?: code)?(?:'s)? )?remote[ -]control(?: session)?(?: (?:in|on) (?:vs ?code|claude))?|"
+                            r"(?:claude )?remote[ -]control on)$", re.IGNORECASE)
 ASK_CLAUDE_VSCODE = re.compile(r"^(?:(?:ask|tell) )?claude(?: code)? in (?:vs ?code) (?:to )?(.+)$", re.IGNORECASE)
 # JARVIS itself, not an app or a project called Jarvis (%s: its names): "close Jarvis", "restart yourself".
 # Also "I said restart yourselves", "please close yourself now": a lead-in, Whisper's "yourselves", a tail.
@@ -585,6 +589,11 @@ class Jarvis:
         if low in OPEN_CLAUDE_VSCODE:
             open_in_vscode()
             self.speaker.say(["Sure, opening Claude in VS Code.", "Okay, Claude's coming up in VS Code."])
+            return True
+        if REMOTE_CONTROL.match(text.strip(" .!?")):
+            self.speaker.say("Starting Remote Control in a new Claude chat in VS Code.")
+            if not start_remote_control():
+                self.speaker.say("I typed /remote-control in the new chat, but couldn't send it. Press Enter there.")
             return True
         m = ASK_CLAUDE_VSCODE.match(text)
         if m:

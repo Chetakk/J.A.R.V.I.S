@@ -405,16 +405,34 @@ class Claude:
         return False
 
 
-def open_in_vscode(prompt=None, here=False):
+def open_in_vscode(prompt=None, here=False, raw=False):
     """Open the Claude Code panel in VS Code, optionally starting it with `prompt`. here: in the VS Code window
-    you're looking at, so no switch to JARVIS's workspace first."""
+    you're looking at, so no switch to JARVIS's workspace first. raw: the prompt as it is (a slash command)."""
     url = "vscode://anthropic.claude-code/open"
     if prompt:
-        url += "?prompt=" + quote("%s\n\n(%s Run `jarvis` alone to see the phrases.)" % (prompt, JARVIS_TOOL))
+        url += "?prompt=" + quote(prompt if raw else "%s\n\n(%s Run `jarvis` alone to see the phrases.)" % (
+            prompt, JARVIS_TOOL))
     if not here:
         desktop.go_to_jarvis_workspace()
     subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
+
+
+def start_remote_control(wait=12):
+    """A new Claude chat in VS Code with /remote-control sent, so it can be carried on from claude.ai/code or the
+    Claude app on the phone. The link only types the prompt, so Enter is pressed once that chat has the focus.
+    True when it was sent."""
+    open_in_vscode("/remote-control", raw=True)
+    time.sleep(3)  # the new chat opening and taking the prompt
+    end = time.time() + wait
+    while time.time() < end:
+        win = desktop.active_window()
+        if win and "code" in win.wm_class and win.title.startswith("Claude Code"):
+            time.sleep(1)
+            desktop.keys("Return")
+            return True
+        time.sleep(0.5)
+    return False
 
 
 _SAY = re.compile(r'"say"\s*:\s*"((?:[^"\\]|\\.)*)"')
