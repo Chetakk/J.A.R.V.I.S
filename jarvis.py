@@ -452,7 +452,8 @@ class Jarvis:
         ordinals = (("first", "second", "third", "fourth", "fifth", "sixth"), ("1st", "2nd", "3rd", "4th", "5th", "6th"),
                     ("one", "two", "three", "four", "five", "six"), ("1", "2", "3", "4", "5", "6"))
         # "the biztel one" names an option: that one, not the first
-        said = set(re.findall(r"[a-z']+", answer)) - set(sum(ordinals, ()))
+        filler = {"the", "a", "an", "that", "this", "please", "folder", "file", "download", "open", "pick", "want"}
+        said = set(re.findall(r"[a-z']+", answer)) - set(sum(ordinals, ())) - filler
         overlap = [len(said & set(re.findall(r"[a-z']+", o.lower()))) for o in options]
         best = max(overlap)
         if best and overlap.count(best) == 1:
