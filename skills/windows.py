@@ -29,6 +29,10 @@ class Windows(Skill):
             # "show me workspaces", "all workspaces", "what's on my workspaces": a card of all of them (+ the overview)
             (r"(?:(?:show|list|open)(?: me)? |what'?s (?:open )?on |what is (?:open )?on )?(?:all |the |my |all the |all my )?"
              r"(?:the )?workspaces(?: overview)?|workspace overview", self.overview),
+            # "show overview", "open activities": the same card, and GNOME's overview at the desk
+            (r"(?:show|open)(?: me)? (?:the )?(?:overview|activities)", self.overview),
+            # "close overview", "exit activities": back to the workspace you're on
+            (r"(?:close|exit|hide|leave|get out of) (?:the )?(?:overview|activities)", self.close_overview),
             # "go to workspace 3", "take it to the next workspace", "previous workspace", "the third one workspace"
             (r"(?:(?:switch|go|jump|take|bring|show)(?: me| it| us| you)?(?: over)? to )?(?:the )?"
              r"(?:workspace (?:number )?(\w+)|(\w+)(?: one)? workspace)", self.workspace),
@@ -65,9 +69,12 @@ class Windows(Skill):
         self.say("%d of %d workspaces have something open%s." % (
             len(used), count, ": %s" % and_list("%d %s" % (n, on[n][0].split(" (")[0]) for n in used[:4]) if used else ""))
         if self.j.source != "remote":  # at the desk, GNOME's own view of them all
-            subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.Shell", "--object-path", "/org/gnome/Shell",
-                            "--method", "org.freedesktop.DBus.Properties.Set", "org.gnome.Shell", "OverviewActive",
-                            "<true>"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            _overview(True)
+
+    def close_overview(self, m):
+        _overview(False)
+        if self.j.source == "remote":  # at the desk you see it go
+            self.say("Closed the overview. You're on workspace %d." % desktop.current_workspace())
 
     def _go(self, n):
         """Switch to workspace n; from the phone, say so and what's on it (at the desk you can see it)."""
@@ -75,6 +82,7 @@ class Windows(Skill):
         if n > count:
             return self.fail("There are only %d workspaces." % count)
         desktop.switch_to(n)
+        _overview(False)  # land on it, not left in the overview "show me workspaces" opened
         if self.j.source == "remote":
             apps = list(dict.fromkeys(w.title.rsplit(" - ", 1)[-1] for w in desktop.windows()
                                       if w.workspace == n and w.title and "jarvis" not in w.wm_class))
@@ -180,3 +188,10 @@ def _number(word, base=None):
         n = (base or desktop.current_workspace()) + (1 if word == "next" else -1)
         return n if n > 0 else None
     return int(word) if word.isdigit() else NUMBERS.get(word)
+
+
+def _overview(on):
+    """Open or close GNOME's Activities overview (all workspaces side by side)."""
+    subprocess.run(["gdbus", "call", "--session", "--dest", "org.gnome.Shell", "--object-path", "/org/gnome/Shell",
+                    "--method", "org.freedesktop.DBus.Properties.Set", "org.gnome.Shell", "OverviewActive",
+                    "<%s>" % ("true" if on else "false")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
