@@ -383,6 +383,16 @@ for(const ch of c.choices){const b=document.createElement("button"),say=typeof c
 b.textContent=typeof ch=="string"?ch:ch.label;b.onclick=()=>send(say);d.lastChild.appendChild(b)}
 log.scrollTop=log.scrollHeight}
 document.getElementById("f").onsubmit=e=>{e.preventDefault();const t=document.getElementById("t");send(t.value);t.value=""};
+// Up / Down in the box bring back your lines in the chat, like a terminal; Down past the newest puts back what you were typing
+{const t=document.getElementById("t");let at=null,draft="";
+t.addEventListener("keydown",e=>{if(e.key!=="ArrowUp"&&e.key!=="ArrowDown")return;
+const sent=[...new Set([...log.querySelectorAll(".m.u")].map(d=>d.textContent).reverse())].reverse();  // oldest first, no repeats
+if(!sent.length||at===null&&e.key==="ArrowDown")return;e.preventDefault();
+if(at===null){draft=t.value;at=sent.length}
+at+=e.key==="ArrowUp"?-1:1;
+if(at>=sent.length){at=null;t.value=draft}else{at=Math.max(0,at);t.value=sent[at]}
+t.setSelectionRange(t.value.length,t.value.length)});
+t.addEventListener("input",()=>at=null);document.getElementById("f").addEventListener("submit",()=>at=null)}
 document.querySelectorAll("[data-say]").forEach(b=>b.onclick=()=>send(b.dataset.say));
 const away=document.getElementById("away");
 away.onclick=()=>{const on=away.getAttribute("aria-pressed")!=="true";away.setAttribute("aria-pressed",on);
