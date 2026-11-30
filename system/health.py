@@ -76,7 +76,7 @@ WHY = ("Every 30 seconds I check that I can hear you (microphone), talk (speaker
 FIXED = {"mic": "The microphone is working again.", "speaker": "The speaker is back.",
          "voice": "My voice is working again.", "stt": "Speech recognition is running again."}
 
-MUTED = {"Your microphone is muted.", "The speaker is muted."}  # shown in the chat, never said (nor their "back" line)
+MUTED = {"Your microphone is muted.", "The speaker is muted."}  # never said nor put in the chat (nor their "back" line)
 
 
 class Monitor:
@@ -101,4 +101,5 @@ class Monitor:
         self.jarvis.skills.proactive.note(kind, line, WHY)
         subprocess.Popen(["notify-send", "-u", "normal", "-t", "5000", "--hint=boolean:transient:true", "JARVIS", line],  # critical never times out
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.jarvis.inbox.put(("say" if aloud else "note", line))
+        if aloud:  # a mute (and its "back" line) stays out of the chat: the tray icon already shows it
+            self.jarvis.inbox.put(("say", line))
