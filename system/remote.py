@@ -357,6 +357,7 @@ def serve(jarvis, port):
                 self._send(200, "application/json", json.dumps(
                     {"said": said_since(jarvis, since), "cards": cards_since(since), "now": time.time(),
                      "quiet": bool(jarvis.speaker.muted), "away": os.path.exists(AWAY_FILE),
+                     "asking": bool(jarvis.asking and getattr(jarvis, "yes_no", False)),  # a yes/no question waits
                      **face(jarvis)}).encode())
             elif url.path == "/history":
                 self._send(200, "application/json", json.dumps(history()).encode())

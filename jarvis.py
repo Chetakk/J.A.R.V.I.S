@@ -425,6 +425,7 @@ class Jarvis:
         """The answer to a yes/no question. A clear new request isn't one ("Open hot star" to "Did you mean X?"): it goes
         back in the queue to be done next, and the question counts as unanswered."""
         self.interrupted = False
+        self.yes_no = True
         answer = self._answer(question)
         said = clean(answer, self.names, self.settings.get("heard_as") or ()) if answer else ""  # (no full stop, no name)
         if said and not is_yes(said, question if isinstance(question, str) else question[0]) \
@@ -494,6 +495,7 @@ class Jarvis:
             return None
         finally:
             self.asking = None
+            self.yes_no = False  # set just before a yes/no question: the phone page offers Yes / No only then
             for item in deferred:
                 self.inbox.put(item)
         if kind in ("voice", "follow"):
@@ -1325,6 +1327,7 @@ class Jarvis:
         values = m.groupdict() if m else {}
         phrase = re.sub(r"\{(\w+)\}", lambda v: values.get(v.group(1)) or "something", phrases[0])
         self.chat("sys", "suggested command %s: %s\nrun: %s" % (name, " | ".join(phrases), run))
+        self.yes_no = True
         answer = self._answer('Want me to remember "%s" for next time?' % phrase)
         if answer is None:  # no answer in time (still typing, say): a "yes" in the next minute still saves it
             self.late_yes = (time.time() + 60, lambda: self._keep(save, name, phrases, run, phrase))
