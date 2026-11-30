@@ -29,6 +29,63 @@ NEVER_MIND = (r"(?:(?:no|nah|oh|ok|okay|it'?s (?:okay|ok|fine)|actually|wait|sto
               r"[\s,]+)*(?:(?:%s)(?:[\s,]+(?:just|and|then|for now|sorry|it'?s fine|thanks|thank you|please)\b)*"
               r"[\s,]*)+" % _DROP)
 
+HOW_ARE_YOU = (r"how are you( doing| today)?|how'?s it going|how are things|how do you do|how have you been|"
+               r"how you doing|how'?s (your day|life)|you good|are you (okay|ok|alright|good)")
+WHATS_UP = r"what'?s up|sup|wassup|whats ?up|what'?s new|what'?s going on|what'?s happening|what'?s good"
+# "How are you" when the face shows a mood (ui/bar.py feeling_now): how JARVIS feels, in words that match its eyes.
+# Keyed by mood, or (mood, who brought it on) for the talk moods.
+FEELINGS = {
+    ("happy", "you"): ["Rather chuffed, {name}, after that kind word.", "Glowing a little, {name}. You're too kind."],
+    ("happy", "jarvis"): ["Quite pleased with myself, {name}. That went well.", "Happy, {name}. I like it when things work."],
+    ("sad", "you"): ["I'm fine, {name}. More to the point, how are you holding up?",
+                     "Worried about you, {name}, if I'm honest. How are you feeling now?"],
+    ("sad", "jarvis"): ["A little sheepish, {name}, after that last one. I'll do better.",
+                        "Slightly embarrassed, {name}. That didn't go to plan."],
+    ("angry", "you"): ["Slightly bruised, {name}, but I'll survive. Shall we try again?",
+                       "Licking my wounds, {name}. I'll get it right."],
+    "stressed": ["Bit of a rough patch, {name}. A couple of slips in a row, but I'm on it.",
+                 "Frazzled, {name}, honestly. Things keep going wrong, but I'm not giving up."],
+    "dance": ["Brilliant, {name}. {song} has me dancing.", "In a great mood, {name}. Can't stop moving to {song}."],
+    "sway": ["Nicely relaxed, {name}. Enjoying {song}.", "Mellow, {name}. {song} is just the thing."],
+    "hot": ["Running a bit warm, {name}. {temp} degrees, but I'll live.",
+            "Hot under the collar, {name}. {temp} degrees in here."],
+    "straining": ["Working hard, {name}. {load} percent for over a minute, but holding up.",
+                  "Straining a little, {name}. {load} percent and the fans know it."],
+    "busy": ["A little busy, {name}. {load} percent, nothing I can't handle.", "Busy, {name}, but in a good way."],
+    "squeezed": ["Bit cramped, {name}. Only {free} percent of memory free.",
+                 "Squeezed, {name}. {free} percent of memory left. Something could close."],
+    "sleepy": ["A touch sleepy, {name}. It's late. Shouldn't you be in bed?", "Drowsy, {name}. It is the small hours."],
+    "concerned": ["Honestly, a little worried about you, {name}. That's {work} straight. Time for a break?",
+                  "Concerned, {name}. You've been at it {work} without a break."],
+    "hustle": ["On a roll, {name}. {asks} things done in five minutes.", "Buzzing, {name}. We're flying through these."],
+    "worn": ["Catching my breath, {name}. That was quite a run.", "A bit worn out, {name}, but I'll be fine in a minute."],
+    "late": ["Burning the midnight oil with you, {name}. Don't stay up too long.",
+             "Tired, {name}, and so should you be. It's past midnight."],
+}
+
+
+def _span(minutes):
+    return "%d minutes" % minutes if minutes < 120 else "over %d hours" % (minutes // 60)
+
+
+def feeling_line(whats_up, name=None, mood=None, by=None, song="", next_up="", **facts):
+    """What JARVIS says to "how are you" (whats_up False) or "what's up" from the face's mood and the news
+    (ui/bar.py feeling_now), or None for the usual small talk. "What's up" adds the song playing and the next reminder."""
+    lines = FEELINGS.get((mood, by)) or FEELINGS.get(mood)
+    song = song.replace(" · ", " by ")
+    news = []
+    if whats_up and song and mood not in ("dance", "sway"):
+        news.append("%s is playing." % song)
+    if whats_up and next_up:
+        at, _, what = next_up.partition(" ")
+        news.append("Next on your list: %s at %s." % (what, at))
+    if not lines and not news:
+        return None
+    facts["work"] = _span(facts.get("work", 0))
+    line = fill(pick(lines), name).format(song=song or "this track", **facts) if lines else fill("Not much, {name}.", name)
+    return " ".join([line] + news)
+
+
 SMALL_TALK = [
     # Thanks and praise
     (r"thanks|thank you( so much| very much)?|thanks a lot|thanks (man|buddy|mate)|cheers|appreciate it|"
@@ -91,8 +148,7 @@ SMALL_TALK = [
       "You're the reason I get up in the morning, {name}. Well, boot up."]),
 
     # How are you / what's up
-    (r"how are you( doing| today)?|how'?s it going|how are things|how do you do|how have you been|"
-     r"how you doing|how'?s (your day|life)|you good|are you (okay|ok|alright|good)",
+    (HOW_ARE_YOU,
      ["All systems operational, {name}. And you?",
       "Very well, thank you, {name}. And you?", "Fully charged and ready. How about you?",
       "Can't complain, {name}. Well, I could, but I won't. You?", "Good, thank you. Better now you're here.",
@@ -101,7 +157,7 @@ SMALL_TALK = [
       "Never better. And yourself, {name}?",
       "Running warm and thinking fast, {name}. How about you?",
       "Better for asking, {name}. And you?"]),
-    (r"what'?s up|sup|wassup|whats ?up|what'?s new|what'?s going on|what'?s happening|what'?s good",
+    (WHATS_UP,
      ["All quiet on my end, {name}. What can I do for you?",
       "The ceiling, mostly. What can I do for you, {name}?",
       "Not much, {name}. The usual. You?", "Just minding the machine. What do you need?",
@@ -612,13 +668,18 @@ def weather_quip(code, temp=None, rain=0, name=None, chance=0.5):
     return fill(pick(WEATHER_QUIPS[kind]), name) if kind else None
 
 
-def small_talk(text, name=None, me="Jarvis", names=(), real=None):
-    """name: how to address you (see fill); real: who you are ("Chetak built me")."""
+def small_talk(text, name=None, me="Jarvis", names=(), real=None, feeling=None):
+    """name: how to address you (see fill); real: who you are ("Chetak built me"); feeling: the face's mood and
+    the news (ui/bar.py feeling_now), for "how are you" and "what's up"."""
     low = text.lower().strip(" .!?,")
     for n in names:  # "thanks jarvis"
         low = re.sub(r"[\s,]+%s$" % re.escape(n), "", low)
     for pattern, replies in SMALL_TALK:
         m = re.fullmatch(pattern, low)
+        if m and feeling and pattern in (HOW_ARE_YOU, WHATS_UP):
+            line = feeling_line(pattern == WHATS_UP, name, **feeling)
+            if line:
+                return line
         if m:
             line = pick([r for r in replies if real or "{real}" not in r] or replies).replace("{real}", real or "you")
             return fill(line, name, me).format(*m.groups())

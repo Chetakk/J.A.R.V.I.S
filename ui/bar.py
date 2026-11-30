@@ -274,6 +274,7 @@ class Bar:
         self._watch_k = 0.0  # 0..1, eased: how much the eyes are on the pointer (a mood's own darting gives way)
         self.mood, self.feeling = None, (None, 0.0)  # the mood waiting to be shown, and (mood, strength 0..1) now
         self._mood_seen, self._sorry, self.mood_by = None, [], None  # mood_by: who said what brought it on
+        self._felt = (None, None, 0.0)  # the last talk mood, who brought it on and when: "how are you" clears self.mood
         self.music, self.body = Music(), Body()  # the moods music and the computer bring on
         self._ambient, self._ambient_k, self._ambient_t, self.beat = None, 0.0, 0.0, 0.0
         self.style, self._style_until, self._style_beat = None, 0.0, 0  # the dance or sway move, and till when
@@ -347,6 +348,8 @@ class Bar:
             mood = "stressed" if len(self._sorry) >= 2 else mood
         if who == "you" or mood:
             self.mood, self._mood_seen, self.mood_by = mood, None, who
+        if mood:
+            self._felt = mood, who, time.time()
 
     def _mood_now(self, t):
         """(mood, strength): the mood shows for MOOD_SECS once the eyes are up, fading in and out."""
@@ -361,8 +364,7 @@ class Bar:
 
     def _ambience(self, t):
         """(mood, strength) from the music, else the computer: the old one fades out before the new one fades in."""
-        pc = self.body.mood  # the computer's: hot, busy and the like beat the work moods; sleepy comes after them
-        aim = self.music.kind or (pc if pc != "sleepy" else None) or self._work_mood(t) or pc
+        aim = self._aim(t)
         dt, self._ambient_t = min(0.2, t - (self._ambient_t or t)), t
         if aim != self._ambient:
             self._ambient_k -= dt / 0.4
@@ -381,6 +383,20 @@ class Bar:
                 self._style_until = t + random.uniform(*STYLE_SECS)
             self._style_beat = int(self.beat)
         return self._ambient, _smooth(self._ambient_k)
+
+    def _aim(self, t):
+        pc = self.body.mood  # the computer's: hot, busy and the like beat the work moods; sleepy comes after them
+        return self.music.kind or (pc if pc != "sleepy" else None) or self._work_mood(t) or pc
+
+    def feeling_now(self):
+        """For "how are you" (core/persona.py feeling_line), from any thread: the talk mood of the last MOOD_SECS,
+        else the lasting one (music, the computer, your work), and the facts to say with it."""
+        t, (mood, by, at), b = time.time(), self._felt, self.body
+        if not mood or t - at > MOOD_SECS:
+            mood, by = self._aim(t), None
+        return {"mood": mood, "by": by, "temp": round(b.hottest), "load": round(max(b.cpu, b.gpu)),
+                "free": round(b.free * 100), "work": int(t - (self._work_since or t)) // 60, "asks": len(self._asks),
+                "song": self.music.track, "next_up": self.ui.extras.get("next", "")}
 
     def _blend(self, t, talk, around, asleep):
         """The looks the eyes show now, [(mood, strength, style)], so every change is a fade: a new dance move over

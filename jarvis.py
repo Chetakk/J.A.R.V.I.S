@@ -829,7 +829,9 @@ class Jarvis:
             # A short "nope" or "pretty good" to its own question gets an answer that fits, not the usual small talk.
             reply = self.chat_replies.answer(self._chat_asked, text, user, self.name, quick=True) \
                 if self._chat_asked and not self.from_claude else None
-            reply = reply or persona.small_talk(text, user, self.name, self.names, self.settings.get("real_name"))
+            feel = getattr(getattr(self.ui, "bar", None), "feeling_now", None)  # the face's mood, for "how are you"
+            reply = reply or persona.small_talk(text, user, self.name, self.names, self.settings.get("real_name"),
+                                                feel and feel())
             if not reply:
                 return False
             self.context.forget()  # "thanks", "tell me a joke": talk, so "more" next means nothing
