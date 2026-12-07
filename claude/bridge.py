@@ -258,10 +258,14 @@ class Claude:
                     event = json.loads(line)
                 except ValueError:
                     continue
+                if not isinstance(event, dict):
+                    continue  # a bare string or number line: not an event
                 if event.get("type") == "result":
                     result = event
                     continue
-                ev = event.get("event") or {}
+                ev = event.get("event")
+                if not isinstance(ev, dict):
+                    continue  # only stream events carry the answer; others may name their "event" as a string
                 if ev.get("type") == "content_block_start":
                     block = ""
                 elif ev.get("type") == "content_block_delta" and ev["delta"].get("type") == "text_delta":

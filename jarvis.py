@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from collections import deque
 
 # OpenBLAS's thread pool freezes the whole process if a thread forks (any subprocess) while another is mid-multiply,
@@ -892,6 +893,7 @@ class Jarvis:
                 if job["gen"] == self._claude_gen:  # (not dropped by "stop" while it waited)
                     self._claude_send(job)
             except Exception as e:  # a broken answer must never stop the thread: later questions would hang
+                traceback.print_exc()  # the log keeps where it broke; the chat only gets the reason
                 job["error"] = str(e)
             finally:
                 self.inbox.put(("claude", job))
