@@ -50,7 +50,7 @@ VIEWS = {"my-drive": ("'root' in parents", "folder,name"), "my drive": ("'root' 
          "shared-with-me": ("sharedWithMe", "sharedWithMeTime desc"), "shared with me": ("sharedWithMe", "sharedWithMeTime desc"),
          "recent": (None, "viewedByMeTime desc"), "home": (None, "viewedByMeTime desc"),
          "starred": ("starred", "folder,name")}
-TAB_TITLE = re.compile(r"^(.+?) - Google (?:Docs|Sheets|Slides|Drawings|Drive)\b")
+TAB_TITLE = re.compile(r"^(.+?) [-–—] Google (?:Docs|Sheets|Slides|Drawings|Drive)\b")  # Chrome: en dash
 DOC = r"(?:doc|docs|document|sheet|spreadsheet|slides|deck|presentation|file)"
 FIELDS = "files(id,name,mimeType,webViewLink,modifiedTime,modifiedByMeTime,owners(displayName))"
 # the extra choice in "Which one should I download?": "all", "everything", "the whole folder" pick it
@@ -331,7 +331,7 @@ class Drive(GoogleSkill):
             self._ask_which(VIEWS[name.lower()], name, where)
             return False
         exact = [f for f in self.search(name, text=False) if f["name"] == name]
-        if exact and exact[0]["mimeType"] == "application/vnd.google-apps.folder" and " - Google Drive" in win.title:
+        if exact and exact[0]["mimeType"] == "application/vnd.google-apps.folder" and re.search(r" [-–—] Google Drive", win.title):
             self._ask_which(("'%s' in parents" % exact[0]["id"], "folder,name"), name, where, whole=whole)
             return False
         return exact[0] if exact else None
