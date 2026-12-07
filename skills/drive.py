@@ -12,10 +12,13 @@ google share_alerts: false turns it off). Shared links pasted into Chat or mail 
 "Download the second one" (or "save it to my documents") off the last Drive card saves it to Downloads, a Doc, Sheet
 or Slides as .docx / .xlsx / .pptx, never over a file there; then the files skill takes it as "it". "Download this" /
 "download that sheet" takes the Doc, Sheet, Slides or Drive file open in Chrome first (its link, else its window
-title), and "download the budget sheet from drive" finds it first."""
+title), and "download the budget sheet from drive" finds it first. On a Drive folder, "all" (to "Which one should
+I download?") or "download this folder" / "download everything" saves the whole folder, its folders kept, into
+Downloads/<folder name>/ in the background."""
 import os
 import re
 import shlex
+import threading
 import time
 
 from skills.files import FRESH, remember
@@ -50,6 +53,10 @@ VIEWS = {"my-drive": ("'root' in parents", "folder,name"), "my drive": ("'root' 
 TAB_TITLE = re.compile(r"^(.+?) - Google (?:Docs|Sheets|Slides|Drawings|Drive)\b")
 DOC = r"(?:doc|docs|document|sheet|spreadsheet|slides|deck|presentation|file)"
 FIELDS = "files(id,name,mimeType,webViewLink,modifiedTime,modifiedByMeTime,owners(displayName))"
+# the extra choice in "Which one should I download?": "all", "everything", "the whole folder" pick it
+ALL = "all of it, everything, the whole folder"
+WHOLE = r"(?:download|save) (?:this|that|the)(?: whole| entire| full)? (?:drive )?folder|(?:download|save) (?:it all|everything|" \
+        r"all of (?:it|them)|all (?:the|these|those) files|the whole (?:thing|folder|lot))(?: from (?:this|that|the) folder)?"
 SHARED = "files(id,name,mimeType,webViewLink,modifiedTime,sharedWithMeTime,owners(displayName),sharingUser(displayName,emailAddress))"
 
 
@@ -102,6 +109,7 @@ class Drive(GoogleSkill):
              r" google (?:doc|sheet|slides))?(?: from (?:my |the |google )?drive)?%s" % FOLDER, self.download),
             (r"(?:download|save) (?:the |my )?(.+?) (?:from|in|off|on) (?:my |the |google )?drive%s" % FOLDER,
              self.download_named),
+            (WHOLE + FOLDER, self.download_folder),
         ]
 
     def find(self, m):
@@ -282,7 +290,15 @@ class Drive(GoogleSkill):
             self._card(files, "Drive: %s" % name)  # the rest stay on the card: "download the second one"
         self._save(files[0], m.group(2))
 
-    def _open_file(self, where=None):
+    def download_folder(self, m):
+        """"download this whole folder" / "download everything": the Drive folder open in the browser, all of it."""
+        f = self._open_file(m.group(1), whole=True)
+        if f:  # a file, not a folder, is open: that file
+            return self._save(f, m.group(1))
+        if f is None:
+            self.say("Open the Drive folder in Chrome first, then say download this folder.")
+
+    def _open_file(self, where=None, whole=False):
         """The Drive file open in the front browser window (Chrome's tab link through JARVIS Link, else the Chrome or
         Firefox window title). None when no browser is on a Drive file; False when it is but the work account can't
         reach it, and the browser showing it was asked to download it with its own sign-in instead; also False when it
@@ -299,7 +315,7 @@ class Drive(GoogleSkill):
         if view and google.connected():
             self._ask_which(VIEWS.get(view.group(1) or "my-drive") if not view.group(2) else (
                 "'%s' in parents" % view.group(2), "folder,name"), TAB_TITLE.sub(r"\1", page.get("title") or "")
-                or "Drive", where)
+                or "Drive", where, whole=whole)
             return False
         if hit:
             self.j.executor.run("google-chrome %s" % shlex.quote(_export_link(page["url"], hit)),
@@ -316,14 +332,19 @@ class Drive(GoogleSkill):
             return False
         exact = [f for f in self.search(name, text=False) if f["name"] == name]
         if exact and exact[0]["mimeType"] == "application/vnd.google-apps.folder" and " - Google Drive" in win.title:
-            self._ask_which(("'%s' in parents" % exact[0]["id"], "folder,name"), name, where)
+            self._ask_which(("'%s' in parents" % exact[0]["id"], "folder,name"), name, where, whole=whole)
             return False
         return exact[0] if exact else None
 
-    def _ask_which(self, view, title, where, depth=0):
+    def _ask_which(self, view, title, where, depth=0, whole=False):
         """What's in a Drive folder (view: (query, order)) on a card, and "Which one should I download?". A folder
-        picked is opened the same way; "download the fifth one" off the card works after too."""
+        picked is opened the same way; "download the fifth one" off the card works after too. "All" (or whole=True:
+        "download this folder") saves the whole folder, its folders too."""
         query, order = view
+        folder = re.match(r"'([\w-]+)' in parents$", query or "")
+        folder = folder and folder.group(1) != "root" and folder.group(1)  # not all of My Drive
+        if whole and folder:
+            return self._save_folder(folder, title, where)
         got = google.run(self.api("drive", "v3").files().list(
             q="trashed=false" + (" and %s" % query if query else ""), orderBy=order, pageSize=50, fields=FIELDS))
         files = got.get("files") or []
@@ -341,10 +362,13 @@ class Drive(GoogleSkill):
         what = and_list(x for x in ("%d file%s" % (len(files) - folders, "" if len(files) - folders == 1 else "s")
                                     if len(files) > folders else "", "%d folder%s" % (folders, "" if folders == 1
                                                                                      else "s") if folders else "") if x)
-        picked = self.j.choose("%s has %s%s. Which one should I download?" % (
-            title, what, " (the first 50)" if len(files) == 50 else ""), [f["name"] for f in files])
+        picked = self.j.choose("%s has %s%s. Which one should I download%s?" % (
+            title, what, " (the first 50)" if len(files) == 50 else "", ", or all of it" if folder else ""),
+            [f["name"] for f in files] + ([ALL] if folder else []))
         if not picked:
             return
+        if picked == ALL:
+            return self._save_folder(folder, title, where)
         f = next(f for f in files if f["name"] == picked)
         if f["mimeType"] == "application/vnd.google-apps.folder" and depth < 3:
             return self._ask_which(("'%s' in parents" % f["id"], "folder,name"), f["name"], where, depth + 1)
@@ -352,28 +376,89 @@ class Drive(GoogleSkill):
 
     def _save(self, f, where):
         """Save Drive file `f` to Downloads (where: "documents" / "desktop"), Google's own files as Office files."""
-        if f["mimeType"] == "application/vnd.google-apps.folder" or (
-                f["mimeType"].startswith("application/vnd.google-apps.") and f["mimeType"] not in OFFICE):
+        if f["mimeType"] == "application/vnd.google-apps.folder" or not _savable(f):
             self.say("%s is a %s, I can't download that." % (f["name"], _kind(f)))
             return
-        drive = self.api("drive", "v3")
-        mime, ext = OFFICE.get(f["mimeType"], (None, ""))
-        # shortcut: the whole file in memory, fine for documents; stream with MediaIoBaseDownload if big files matter
-        data = google.run(drive.files().export(fileId=f["id"], mimeType=mime) if mime else
-                          drive.files().get_media(fileId=f["id"]))
-        folder = os.path.join(HOME, {"documents": "Documents", "desktop": "Desktop"}.get(
-            (where or "").lower(), "Downloads"))
-        os.makedirs(folder, exist_ok=True)
-        name = os.path.basename(f["name"].replace("/", "-")).lstrip(".") or "drive file"
-        path = fileops.free_name(os.path.join(folder, name if name.lower().endswith(ext) else name + ext))
-        with open(path, "wb") as out:
-            out.write(data if isinstance(data, bytes) else str(data or "").encode())
+        folder = _place(where)
+        path = self._write(f, folder)
         remember([path])  # "open it", "rename it to ...", "move it to documents"
         shown = path.replace(HOME, "~")
         self.j.show({"id": "drive-saved", "title": "Saved to %s" % os.path.basename(folder), "text": "- %s" % shown,
                      "choices": [{"label": "Open it", "do": "open file %s" % shown}]})
         self.say(["Saved %s to %s." % (os.path.basename(path), os.path.basename(folder)),
                   "Done, %s is in %s." % (os.path.basename(path), os.path.basename(folder))])
+
+    def _write(self, f, folder):
+        """Drive file `f` written into `folder` under a free name; its path."""
+        drive = self.api("drive", "v3")
+        mime, ext = OFFICE.get(f["mimeType"], (None, ""))
+        # shortcut: the whole file in memory, fine for documents and photos; stream with MediaIoBaseDownload for videos
+        data = google.run(drive.files().export(fileId=f["id"], mimeType=mime) if mime else
+                          drive.files().get_media(fileId=f["id"]))
+        os.makedirs(folder, exist_ok=True)
+        name = _safe_name(f["name"]) or "drive file"
+        path = fileops.free_name(os.path.join(folder, name if name.lower().endswith(ext) else name + ext))
+        with open(path, "wb") as out:
+            out.write(data if isinstance(data, bytes) else str(data or "").encode())
+        return path
+
+    def _save_folder(self, folder_id, title, where):
+        """Drive folder `folder_id` and everything under it into Downloads/<title>/, its folders kept, in the
+        background (a dataset can be hundreds of photos); said when it starts and when it's done."""
+        files, skipped = [], 0
+        todo = [(folder_id, "")]
+        while todo:  # every file under it, with its folder path
+            parent, sub = todo.pop()
+            for f in self._children(parent):
+                if f["mimeType"] == "application/vnd.google-apps.folder":
+                    todo.append((f["id"], os.path.join(sub, _safe_name(f["name"]) or "folder")))
+                elif _savable(f):
+                    files.append((sub, f))
+                else:
+                    skipped += 1  # Forms, Sites, shortcuts: nothing to download
+        if not files:
+            self.say("%s has nothing I can download." % title)
+            return
+        root = fileops.free_name(os.path.join(_place(where), _safe_name(title) or "Drive folder"))
+        self.say("Downloading %d file%s from %s to %s. I'll tell you when it's done." % (
+            len(files), "" if len(files) == 1 else "s", title, os.path.basename(os.path.dirname(root))))
+
+        def go():
+            failed = []
+            for sub, f in files:
+                try:
+                    self._write(f, os.path.join(root, sub))
+                except (google.GoogleError, OSError) as e:
+                    failed.append(f["name"])
+                    print("[drive] download %s failed: %r" % (f["name"], e))
+            got = len(files) - len(failed)
+            shown = root.replace(HOME, "~")
+            self.j.show({"id": "drive-saved", "title": "Saved to %s" % os.path.basename(os.path.dirname(root)),
+                         "text": "- %s (%d file%s)" % (shown, got, "" if got == 1 else "s"),
+                         "choices": [{"label": "Open it", "do": "open file %s" % shown}]})
+            line = "Done, %s is in %s, %d file%s." % (os.path.basename(root), os.path.basename(os.path.dirname(root)),
+                                                      got, "" if got == 1 else "s")
+            if failed:
+                line += " %d didn't download, the first was %s." % (len(failed), failed[0])
+            if skipped:
+                line += " %d Google form%s or shortcut%s had nothing to download." % ((skipped,) + (
+                    ("s", "s") if skipped > 1 else ("", "")))
+            remember([root])  # "open it"
+            self.j.inbox.put(("say", line))
+
+        threading.Thread(target=go, daemon=True, name="drive-download").start()
+
+    def _children(self, parent):
+        """Everything directly in Drive folder `parent`, all pages."""
+        out, token = [], None
+        while True:
+            got = google.run(self.api("drive", "v3").files().list(
+                q="trashed=false and '%s' in parents" % parent, pageSize=1000, pageToken=token, fields="nextPageToken,"
+                + FIELDS, supportsAllDrives=True, includeItemsFromAllDrives=True))
+            out += got.get("files") or []
+            token = got.get("nextPageToken")
+            if not token:
+                return out
 
     def _card(self, files, title, limit=10):
         self.found, self.found_at = files, time.time()
@@ -404,6 +489,21 @@ def _badge(f):
     kind = _kind(f).lower()
     ext = os.path.splitext(f.get("name", ""))[1][1:].lower()
     return kind if kind != "file" else ext if ext.isalnum() and len(ext) <= 5 else "file"
+
+
+def _savable(f):
+    """Not Google's own kind that can't be a file (a Form, a Site, a shortcut)."""
+    return not f["mimeType"].startswith("application/vnd.google-apps.") or f["mimeType"] in OFFICE
+
+
+def _place(where):
+    """~/Downloads, or Documents / Desktop when said."""
+    return os.path.join(HOME, {"documents": "Documents", "desktop": "Desktop"}.get((where or "").lower(), "Downloads"))
+
+
+def _safe_name(name):
+    """A Drive name as one file name: no slashes, no leading dots (no "..", no hidden files)."""
+    return os.path.basename(name.replace("/", "-")).lstrip(".")
 
 
 def _kind(f):
