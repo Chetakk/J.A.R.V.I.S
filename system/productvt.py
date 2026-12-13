@@ -73,7 +73,10 @@ class Todos:
                     self.conn = psycopg2.connect(_db_url(cfg["env"]), connect_timeout=10, application_name="jarvis")
                 with self.conn, self.conn.cursor() as cur:
                     return fn(cur, *args)
-            except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
+            except psycopg2.Error as e:
+                # a dropped connection can come as a plain DatabaseError; only the server's own errors have a pgcode
+                if e.pgcode and not isinstance(e, psycopg2.OperationalError):
+                    raise
                 self.conn = None  # dropped by the pooler: reconnect once
                 if attempt:
                     raise Unavailable("I can't reach the ProducTVT database.") from e
