@@ -14,7 +14,7 @@ import threading
 import time
 
 from skills.base import Skill
-from system import productvt
+from system import productvt, remote
 from skills.daytracker import DayTracker, HubDown, new_id, spoken
 from skills.helpers import NTH, ORDINALS
 
@@ -237,13 +237,16 @@ class Todos(Skill):
             return []
 
     def _card(self, todos=None):
-        """Show the to-dos as a checklist card; its ticks click through to tick_n."""
+        """Show the to-dos as a checklist card; its ticks click through to tick_n. Without `todos`, the list last
+        shown is redrawn where it still is: always on the web page (its numbers must stay ours), on the desktop if up."""
         if todos is not None:
             self.shown = [dict(t, done=False) for t in todos]
         open_ = sum(not t["done"] for t in self.shown)
-        self.j.show({"id": CARD, "title": "To-dos (%d open)" % open_, "tick": "tick todo {n}", "untick": "untick todo {n}",
-                     "text": "\n".join("- [%s] %s" % ("x" if t["done"] else " ", t["text"]) for t in self.shown)
-                     or "Nothing open.", "stay": False})
+        show = self.j.show if todos is not None or self._card_up() else remote.shown
+        show({"id": CARD, "update": todos is None, "title": "To-dos (%d open)" % open_,
+              "tick": "tick todo {n}", "untick": "untick todo {n}",
+              "text": "\n".join("- [%s] %s" % ("x" if t["done"] else " ", t["text"]) for t in self.shown)
+              or "Nothing open.", "stay": False})
 
     def _card_up(self):
         ui = self.j.ui
@@ -304,19 +307,21 @@ class Todos(Skill):
     def _set(self, hits, done):
         """Tick (or untick) one to-do in the store and on the card."""
         t = hits[0]
-        if self.pv:
-            self.pv.set_done(t["id"], done)
-        else:
-            def flip(items):
-                for i in items:
-                    if i["id"] == t["id"]:
-                        i["done"] = done
-            self._change("todos", flip)
-        for s in getattr(self, "shown", None) or ():
-            if s["id"] == t["id"]:
-                s["done"] = done
-        if self._card_up():
-            self._card()
+        try:
+            if self.pv:
+                self.pv.set_done(t["id"], done)
+            else:
+                def flip(items):
+                    for i in items:
+                        if i["id"] == t["id"]:
+                            i["done"] = done
+                self._change("todos", flip)
+            for s in getattr(self, "shown", None) or ():
+                if s["id"] == t["id"]:
+                    s["done"] = done
+        finally:  # not saved: the box that was clicked goes back to how it was
+            if getattr(self, "shown", None):
+                self._card()
 
     def _all(self):
         """The open to-dos as {id, text, done}."""
@@ -362,7 +367,9 @@ class Todos(Skill):
         """A tick clicked on the to-do card: quiet, it's already ticked there."""
         shown = getattr(self, "shown", None) or []
         n = int(m.group(2))
-        if not 0 < n <= len(shown):
+        if not 0 < n <= len(shown):  # a web page still showing the list from before a restart
+            self.say("That list was out of date. Here it is now.")
+            self._card(self._open())
             return
         self._set([shown[n - 1]], not m.group(1))
         self.j.chat("sys", "%s: %s" % ("reopened" if m.group(1) else "done", shown[n - 1]["text"]))
@@ -384,8 +391,7 @@ class Todos(Skill):
             self._change("todos", lambda items: items.remove(next(i for i in items if i["id"] == t["id"])))
         if getattr(self, "shown", None):
             self.shown = [s for s in self.shown if s["id"] != t["id"]]
-            if self._card_up():
-                self._card()
+            self._card()
         self.say(["Removed %s from your todos." % _short(t["text"]),
                   "%s is off the list. Not done, just gone." % _short(t["text"]),
                   "Off your todos: %s." % _short(t["text"])])

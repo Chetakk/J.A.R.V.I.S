@@ -84,7 +84,8 @@ def shown(card):
                c.get("label") or ""} for c in card.get("choices") or [] if isinstance(c, (str, dict))]
     if text or choices:
         CARDS.append((time.time(), {"title": str(card.get("title") or ""), "text": text, "choices": choices,
-                                    "id": card.get("id")}))
+                                    "id": card.get("id"), "tick": card.get("tick"), "untick": card.get("untick"),
+                                    "update": bool(card.get("update"))}))
 
 
 def face(jarvis):
@@ -488,7 +489,8 @@ def watch_chat(jarvis, name):
             daily_health(jarvis, space)
             if time.time() < forward_until + 5 or (webhook() and time.time() - LAST_WEB[0] > FORWARD_FOR and away()):
                 new = sorted([(at, text) for at, text in said_since(jarvis, forwarded)] +
-                             [(at, chat_text(card)) for at, card in cards_since(forwarded)])
+                             [(at, chat_text(card)) for at, card in cards_since(forwarded)
+                              if not card["update"]])  # a tick isn't worth posting the whole list again
                 if new:
                     post(space, "\n".join(text for _, text in new))
                     forwarded = new[-1][0]
