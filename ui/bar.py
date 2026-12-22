@@ -570,7 +570,8 @@ class Bar:
 
     @staticmethod
     def _screen():
-        return Gdk.Display.get_default().get_monitor(0).get_geometry()
+        from ui.window import screen_area
+        return screen_area(work=False, below=(STRIP + HEIGHT) // 2 - HEIGHT - 6)
 
     def _target(self, mode):
         geo = self._screen()
@@ -759,7 +760,8 @@ class Bar:
     def _backdrop(self):
         """The bottom of the wallpaper, screen-wide and blurred. It's what's behind the bar, as no window covers the
         dock's strip; GTK can't blur what's really behind a window on this desktop."""
-        uri = self._wall.get_string("picture-uri") if self._wall else None
+        from system import hypr
+        uri = hypr.wallpaper_uri() if hypr.ON else self._wall.get_string("picture-uri") if self._wall else None
         if uri == self._wall_uri:
             return self._blurred
         self._wall_uri, self._blurred = uri, None
@@ -980,7 +982,8 @@ class Bar:
         if state == "idle" and time.time() < self._hint_end:
             return self.hint
         if state in ("idle", "off"):
-            return "Mic off" if self.ui.mutes["mic"] else "Voice off" if state == "off" else "Say “Jarvis”"
+            return ("Mic off" if self.ui.mutes["mic"] else "Voice off" if state == "off" or not getattr(self.ui, "voice", True)
+                    else "Say “Jarvis”")
         return ""
 
     def _note(self, state):

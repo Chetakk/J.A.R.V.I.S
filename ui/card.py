@@ -42,7 +42,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
 from system.browser import on_link  # noqa: E402
 from ui import blocks  # noqa: E402
-from ui.window import GLOW, PANEL_H, PANEL_W, _clear, _make_transparent  # noqa: E402
+from ui.window import GLOW, PANEL_H, PANEL_W, _clear, _make_transparent, screen_area  # noqa: E402
 
 CARD_W, CARD_MAX_H = 460, 530  # a full card is about as tall as the chat panel (PANEL_H)
 HISTORY = 10
@@ -877,7 +877,7 @@ class Card:
         if self.deck and not self.user_xy:
             self.deck._place()
             return
-        geo = Gdk.Display.get_default().get_monitor(0).get_workarea()
+        geo = screen_area()
         h = self.win.get_allocated_height()
         x, y = self.user_xy or (geo.x, geo.y)
         self.win.move(int(x), int(min(max(geo.y, y), geo.y + geo.height - h)))
@@ -1068,7 +1068,7 @@ class Deck:
                 if w.user_xy and not w._dragging:
                     w.fold(False)  # one you moved yourself is never folded
                     Card._place(w)
-            geo = Gdk.Display.get_default().get_monitor(0).get_workarea()
+            geo = screen_area()
             chat = [(PANEL_W, PANEL_H)] if self.chat_visible() else []
             room = (geo.x, geo.width, self.bottom() + GLOW, geo.y, self.compact())
 

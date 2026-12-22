@@ -24,6 +24,13 @@ from collections import deque
 # OpenBLAS's thread pool freezes the whole process if a thread forks (any subprocess) while another is mid-multiply,
 # and every multiply here is tiny: one thread is also 8x faster for the wake model. Must come before numpy loads.
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+# Hyprland: the UI places its own windows (bar, chat, cards), which only X11 allows, so GTK runs through XWayland.
+if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+    os.environ["GDK_BACKEND"] = "x11"
+# Typelibs unpacked here without root (`apt download gir1.2-ayatanaappindicator3-0.1`, dpkg-deb -x): the tray icon.
+_TYPELIBS = os.path.expanduser("~/.local/share/jarvis/typelib")
+if os.path.isdir(_TYPELIBS):
+    os.environ["GI_TYPELIB_PATH"] = os.pathsep.join(filter(None, [_TYPELIBS, os.environ.get("GI_TYPELIB_PATH")]))
 
 import yaml
 
@@ -33,7 +40,7 @@ except ImportError:
     pass
 
 from core import context, learned, misslog, numbers, outcomes, persona, teaching, undo, verify
-from system import apps, audio, calls, desktop, remote, watchdog
+from system import apps, audio, calls, chrome_link, desktop, remote, watchdog
 from system.browser import Browser
 from claude.bridge import WORKSPACE, Claude, ClaudeError, Stopped, open_in_vscode, start_remote_control
 from core.executor import Executor
@@ -50,7 +57,6 @@ from core.safety import MANUAL, Safety
 from voice.speech import FILLER as WAIT_LINE, Speaker, pick
 from voice.stt import Whisper
 from system.terminal import RUN_DIR
-from voice.wake import WakeWord, WhisperWake
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(HERE, "config")
@@ -387,7 +393,10 @@ class Jarvis:
         """(Re)load the YAML files. Speech settings need a restart."""
         with open(os.path.join(CONFIG, "settings.yaml")) as f:
             self.settings = yaml.safe_load(f) or {}
-        self.name = self.settings.get("assistant_name", "Jarvis")
+        for key, value in load_local().items():  # this machine's own settings win, a section at a time
+            base = self.settings.get(key)
+            self.settings[key] = {**base, **value} if isinstance(base, dict) and isinstance(value, dict) else value
+        self.name =self.settings.get("assistant_name", "Jarvis")
         self.names = [n.lower() for n in self.settings.get("names") or [self.name]]
         self.safety = Safety(os.path.join(CONFIG, "safety.yaml"))
         self.registry = Registry(os.path.join(CONFIG, "commands.yaml"))
@@ -861,7 +870,7 @@ class Jarvis:
         print("  [claude] not in the command list, asking Claude (%s, decided in %.2f s)..." % (
             self.claude.model, time.time() - self.asked_at))
         self.chat("sys", "Asking Claude (%s)..." % self.claude.model)
-        known = " ".join(k for k in (self._focus_line(), self.projects.context(text),
+        known = " ".join(k for k in (self._focus_line(), self._state_line(), self.projects.context(text),
                                      self.skills.notes.for_claude(text)) if k)
         job = {"text": text, "prompt": text + ("\n\n[%s]" % known if known else ""), "recent": recent,
                "image": image, "about": self._about(), "source": self.source, "seq": self.requests,
@@ -1141,6 +1150,34 @@ class Jarvis:
             line += " Its project: %s, folder %s. Run git and other commands there (git -C <folder>), not in %s." % (
                 p.name, p.path, WORKSPACE)
         return line
+
+    def _state_line(self):
+        """What JARVIS knows right now that Claude can't see: where you are, the next meeting, the cards up, Chrome."""
+        parts = []
+        if self.source == "remote":
+            parts.append("Asked from the phone, away from the desk: they see the chat and cards there, not the screen.")
+        try:
+            parts.append(self.skills.calendar.for_claude())
+        except Exception as e:  # context is a nice-to-have: never a reason the question fails
+            print("[claude] no meeting line: %r" % e)
+        cards = []
+        for card in (self.ui.open_cards() if self.ui else [])[:3]:
+            links = re.findall(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", str(card.get("text") or ""))[:3]
+            buttons = [c.get("label") for c in card.get("choices") or [] if isinstance(c, dict)][:4]
+            cards.append('"%s"%s%s' % (card.get("title") or "untitled",
+                                       " links: " + ", ".join("%s %s" % l for l in links) if links else "",
+                                       " buttons: " + ", ".join(map(str, buttons)) if buttons else ""))
+        if cards:
+            parts.append("Cards on screen: %s." % "; ".join(cards))
+        tabs = (chrome_link.call("tabs", timeout=0.5) or {}).get("tabs")
+        if tabs is None:
+            parts.append("JARVIS Link (Chrome) isn't answering: Chrome is closed or the extension is off, so tab "
+                         "commands can't work now.")
+        else:
+            front = next((t for t in tabs if t.get("active")), None)
+            parts.append("Chrome: %d tabs open%s." % (len(tabs), ", in front: %s (%s)" % (
+                front["title"][:80], front["url"][:120]) if front else ""))
+        return " ".join(p for p in parts if p)
 
     def _about(self):
         """The line that tells Claude who is asking, how, and how much it's been used today."""
@@ -1695,6 +1732,7 @@ def read_keyboard(inbox):
 
 def start_voice(jarvis, whisper):
     """Load Whisper (on the GPU) and enable push-to-talk; runs in the background at startup."""
+    from voice.wake import WakeWord, WhisperWake  # (here: their speech models aren't loaded with voice: false)
     whisper.set_names(jarvis.names)
     whisper.set_vocabulary(jarvis.vocabulary())
     if not whisper.start():
@@ -1933,6 +1971,18 @@ def watch(jarvis):
             print("[watch] %s" % e)
 
 
+LOCAL_SETTINGS = os.path.expanduser("~/.config/jarvis/settings.yaml")
+
+
+def load_local():
+    """This machine's settings on top of config/settings.yaml (e.g. a laptop with voice: false), or {}."""
+    try:
+        with open(LOCAL_SETTINGS) as f:
+            return yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        return {}
+
+
 def single_instance():
     """Hold a lock for JARVIS's lifetime; False if another JARVIS already has it."""
     os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
@@ -1988,8 +2038,17 @@ def main():
     threading.Thread(target=watch, args=(jarvis,), daemon=True).start()
     threading.Thread(target=teach, args=(jarvis,), daemon=True).start()
     remote.start(jarvis)  # the Tailscale web page and the Google Chat space (system/remote.py)
+    if desktop.hypr.ON:  # no GNOME Shell: JARVIS runs GSConnect (the phone link) and its notifications itself
+        from system import gsconnect_host
+        gsconnect_host.start()
     print("Type /help for commands.")
-    if (jarvis.settings.get("wake_word") or {}).get("engine") == "ears":
+    voice = jarvis.settings.get("voice", True)  # false: no mic, wake word or speech-to-text (typed and web only)
+    if not voice:
+        whisper, jarvis.rest = None, "idle"  # awake (the face's idle eyes), just not listening: "off" draws it asleep
+        if jarvis.ui:
+            jarvis.ui.voice = False
+        jarvis.state("idle")
+    elif (jarvis.settings.get("wake_word") or {}).get("engine") == "ears":
         from voice.ears import Ears  # (only loaded when it's the one in use)
         if (jarvis.settings.get("ears") or {}).get("words") != "whisper":
             subprocess.call(["pkill", "-x", "whisper-server"])  # one left by an earlier run would hold on to 1.5 GB
@@ -1998,8 +2057,10 @@ def main():
     else:
         whisper = jarvis.whisper = Whisper(jarvis.settings.get("stt") or {})
     threading.Thread(target=watchdog.run, args=(jarvis, jarvis.settings.get("watchdog") or {}), daemon=True).start()
-    threading.Thread(target=start_voice, args=(jarvis, whisper), daemon=True).start()
-    threading.Thread(target=read_keyboard, args=(inbox,), daemon=True).start()
+    if voice:
+        threading.Thread(target=start_voice, args=(jarvis, whisper), daemon=True).start()
+    if jarvis.ui or sys.stdin.isatty():  # no window and no terminal (in the background): stdin's EOF would quit
+        threading.Thread(target=read_keyboard, args=(inbox,), daemon=True).start()
 
     def loop():
         try:
@@ -2025,7 +2086,8 @@ def main():
     jarvis.speaker.say("Restarting, back in a moment." if jarvis.exit_code == RESTART_CODE
                        else ["Goodbye!", "See you later.", "Bye for now."])
     jarvis.speaker.close()
-    whisper.stop()
+    if whisper:
+        whisper.stop()
     sys.stdout.flush()
     os._exit(jarvis.exit_code)  # Background threads are blocked reading the mic/keyboard; don't wait for them.
 

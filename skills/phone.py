@@ -73,7 +73,7 @@ class Phone(Skill):
 
     def __init__(self, jarvis):
         super().__init__(jarvis)
-        self._contacts = (0.0, [])
+        self._people_cache = (0.0, [])
         self._serial = None
         self._burst = {}  # sender -> when the first of their current burst was said
         self.seen = {}  # sender -> when their recent messages came (system/messages.py)
@@ -244,8 +244,7 @@ class Phone(Skill):
     def key(self, m):
         word = (m.group(1) or m.group(2)).lower()
         self._adb("shell", "input", "keyevent", str(KEYS[word]))
-        self.say(["Phone locked.", "Locked your phone."] if word == "lock" else "Done.",
-                  "Phone's locked. Safe and sound.")
+        self.say(["Phone locked.", "Locked your phone.", "Phone's locked. Safe and sound."] if word == "lock" else "Done.")
 
     def volume(self, m):
         word = next(g for g in m.groups() if g).lower()
@@ -424,7 +423,8 @@ class Phone(Skill):
         """A screenshot of the whole screen, saved in Pictures as gnome-screenshot names them."""
         os.makedirs(PICTURES, exist_ok=True)
         path = os.path.join(PICTURES, time.strftime("Screenshot from %Y-%m-%d %H-%M-%S.png"))
-        subprocess.run(["gnome-screenshot", "-f", path], timeout=10)
+        from system import hypr
+        subprocess.run(["grim", path] if hypr.ON else ["gnome-screenshot", "-f", path], timeout=10)
         return path
 
     def open_on_phone(self, m):
@@ -502,11 +502,9 @@ class Phone(Skill):
                 who = item["title"] or item["app"]
                 if action == "say":
                     self._burst[who] = item["at"]
-                    self._card(item)
                     self.j.skills.proactive.tell("phone", line, why, ask=not self._personal(who))
                     return
                 if who in self._burst and len(self.seen.get(who, ())) > 1:  # more from them: one line once they stop
-                    self._card(item)
                     threading.Timer(messages.GAP + 1, self._burst_over, (who, item["app"])).start()
                     return
                 if action == "chime":
@@ -539,14 +537,6 @@ class Phone(Skill):
         while start > 0 and mine[start]["at"] - mine[start - 1]["at"] < messages.GAP:
             start -= 1
         return mine[start:] or [item]
-
-    def _card(self, item):
-        """The chat's card: the burst's messages, with Read and Open buttons (one card per sender, kept up to date)."""
-        who = item["title"] or item["app"]
-        self.j.show({"id": "msg-" + re.sub(r"\W+", "-", who.lower()), "title": "%s (%s)" % (who, item["app"]),
-                     "text": "\n".join("- %s" % n["body"] for n in self._burst_items(item)),
-                     "choices": [{"label": "Read it", "do": "read them"},
-                                 {"label": messages.opener(item["app"])[0].upper() + messages.opener(item["app"])[1:], "do": "open the message"}]})
 
     def read_them(self, m):
         """Every message in the last burst from whoever wrote last."""
@@ -815,10 +805,15 @@ class Phone(Skill):
                      "org.gtk.Actions.Describe", action]).stdout.decode()
 
     def _device(self):
-        daemon = next((d for d in GSCONNECTS if os.path.exists(d)), None)
-        if not daemon:
+        if not any(os.path.exists(d) for d in GSCONNECTS):
             raise PhoneError("GSConnect isn't installed")
-        ids = _run(["gjs", daemon, "--list-devices"]).stdout.decode().split()  # paired and connected ones
+        # Asked over the bus, not with `gjs daemon.js --list-devices`: off GNOME each of those is a second GSConnect
+        # that starts its own clipboard bridge too, racing the service for the bridge's name (left nobody's: the
+        # phone's clipboard then went to X11 apps only) and leaving a wl-paste behind when it hangs and is killed.
+        out = _run(["gdbus", "call", "--session", "-d", BUS, "-o", "/org/gnome/Shell/Extensions/GSConnect", "-m",
+                    "org.freedesktop.DBus.ObjectManager.GetManagedObjects"]).stdout.decode()
+        ids = [d.split("'", 1)[0] for d in out.split("/GSConnect/Device/")[1:]
+               if "'Connected': <true>" in d and "'Paired': <true>" in d]
         if not ids:
             raise PhoneError("GSConnect can't see it. Is KDE Connect open on the phone, on the same Wi-Fi")
         return "/org/gnome/Shell/Extensions/GSConnect/Device/" + ids[0]
@@ -844,13 +839,13 @@ class Phone(Skill):
 
     def _people(self):
         """[(name, number)] from the phone, read once every 10 minutes."""
-        at, people = self._contacts
+        at, people = self._people_cache
         if time.time() - at > 600:
             out = self._adb("shell", "content", "query", "--uri", "content://com.android.contacts/data/phones",
                             "--projection", "display_name:data1")
             people = [(n.strip(), re.sub(r"[^\d+]", "", num)) for n, num in
                       re.findall(r"display_name=(.*?), data1=(.*)$", out, re.MULTILINE)]
-            self._contacts = (time.time(), people)
+            self._people_cache = (time.time(), people)
         return people
 
     def _screen(self):

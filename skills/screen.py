@@ -83,7 +83,11 @@ def screenshot(path):
     """Whole screen, scaled down so it's quick to send."""
     from PIL import Image
     tmp = path + ".full.png"
-    subprocess.run(["gnome-screenshot", "-f", tmp], timeout=10, stderr=subprocess.DEVNULL)
+    from system import hypr
+    if hypr.ON:
+        hypr.screenshot(tmp)
+    else:
+        subprocess.run(["gnome-screenshot", "-f", tmp], timeout=10, stderr=subprocess.DEVNULL)
     img = Image.open(tmp)
     img.thumbnail((1600, 1600))
     img.save(path)

@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 from system import desktop
 from system.remote import AWAY_FILE
+from system import terminal
 from system.terminal import RUN_DIR
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -61,6 +62,8 @@ SECRET_PLACES = ["Read(~/.ssh/**)", "Read(~/.gnupg/**)", "Read(~/.local/share/ke
 # that titles each conversation (and similar extras) - JARVIS never uses those.
 # JARVIS_CLAUDE: ~/.claude/notify.py sends no desktop notification for these background answers.
 _ENV = dict(os.environ, MAX_THINKING_TOKENS="0", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", JARVIS_CLAUDE="1")
+# Background answers skip your own CLAUDE.md, plugins and hooks (progress bar, ponytail): only JARVIS's prompt counts.
+QUIET = ("--safe-mode",)
 
 
 class ClaudeError(Exception):
@@ -111,7 +114,7 @@ class Claude:
         return self.away_model if os.path.exists(AWAY_FILE) else self.home_model
 
     def _args(self, sid, image=None):
-        args = [self.bin, "-p", "--input-format", "stream-json", "--model", self.model,
+        args = [self.bin, "-p", *QUIET, "--input-format", "stream-json", "--model", self.model,
                 "--tools", "Read" if image else "", "--strict-mcp-config", "--system-prompt", self.prompt,
                 "--effort", self.effort, "--output-format", "stream-json", "--include-partial-messages", "--verbose"]
         return args + (["--resume", sid] if sid else ["--session-id", str(uuid.uuid4())])
@@ -342,7 +345,7 @@ class Claude:
         without asking (needed for WebSearch). deny: permission rules it may never use ("Read(~/.ssh/**)")."""
         if not self.bin:
             raise ClaudeError("Claude Code isn't installed")
-        args = [self.bin, "-p", prompt, "--model", model or self.model, "--tools", tools, "--strict-mcp-config",
+        args = [self.bin, "-p", prompt, *QUIET, "--model", model or self.model, "--tools", tools, "--strict-mcp-config",
                 "--no-session-persistence", "--effort", self.effort, "--system-prompt", system,
                 "--output-format", "json"] + (["--allowedTools", tools] if allow and tools else [])
         if deny:
@@ -404,7 +407,7 @@ class Claude:
             inner = "echo $$ > %s; cd %s && %s; rm -f %s; exec bash" % (pid, folder, cmd, pid)
             title, role = "JARVIS: Claude", TERMINAL_ROLE
         desktop.go_to_jarvis_workspace()
-        subprocess.Popen(["gnome-terminal", "--title", title, "--role", role, "--", "bash", "-c", inner],
+        subprocess.Popen(terminal.command(title, role) + ["bash", "-c", inner],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         return False
 

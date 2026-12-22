@@ -15,7 +15,7 @@ import time
 
 from skills.base import Skill
 from system import productvt, remote
-from skills.daytracker import DayTracker, HubDown, new_id, spoken
+from skills.daytracker import DayTracker, HubDown, down, new_id, spoken
 from skills.helpers import NTH, ORDINALS
 
 TODO = r"(?:to ?-?dos?|to ?-?do ?list|task list|tasks)"
@@ -199,7 +199,7 @@ class Todos(Skill):
             try:
                 return fn(self, *a, **k)
             except HubDown:
-                self.say("The day tracker isn't running. Start it with: systemctl --user start day-tracker.")
+                self.say(down())
             except productvt.Unavailable as e:
                 self.say(str(e))
         wrapped.__name__ = fn.__name__

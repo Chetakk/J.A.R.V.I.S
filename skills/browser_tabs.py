@@ -10,14 +10,17 @@ BROWSERS = ("google-chrome", "chromium", "firefox")
 class BrowserTabs(Skill):
     group = "browser tabs"
     does = "Your browser's tabs and pages, by key presses"
-    phrases = ("switch to the <name> tab", "close this tab", "new tab", "reopen the last tab", "next tab", "go back",
-               "refresh the page", "scroll down", "zoom in")
+    phrases = ("switch to the <name> tab", "close this tab", "new tab", "close all tabs (or the other tabs)",
+               "reopen the last tab", "next tab", "go back", "refresh the page", "scroll down", "zoom in")
     gives = "the key pressed in the browser"
     permission = "auto"
     checks = "a tab by name is checked against the window title; other keys aren't checked"
 
     def patterns(self):
         return [
+            (r"(?:(?:can|could) you )?(?:please )?(?:close|shut|clear)(?: out)? (?:all|every|the other|other)(?: of)?"
+             r"(?: the| my)?( other)? tabs?(?: please)?|clear (?:the |my )?tabs",
+             lambda m: self.close_all(keep="other" in m.group(0).lower())),
             (r"close (?:this|the|that) tab", lambda m: self.tab("ctrl+w", "Closed.")),
             (r"(?:open )?(?:a )?new tab", lambda m: self.tab("ctrl+t", "")),
             (r"(?:re-?open|bring back|undo close) (?:the )?(?:last |closed )*tab", lambda m: self.tab("ctrl+shift+t", "")),
@@ -64,6 +67,27 @@ class BrowserTabs(Skill):
         desktop.keys(combo)
         if reply:
             self.say(reply)
+
+    def close_all(self, keep=False):
+        """Every tab in the front Chrome window closed by JARVIS Link, leaving a blank new tab so Chrome stays open
+        (keep: "close the other tabs" leaves the one you're on instead). No keys: it works from the phone too."""
+        reply = chrome_link.call("close_tabs", raw=True, keep=keep)
+        if reply and reply.get("error") == "unknown op":  # the extension still runs its old background.js
+            chrome_link.call("reload")
+            for _ in range(8):  # the reloaded extension starts its native host again
+                time.sleep(1)
+                reply = chrome_link.call("close_tabs", raw=True, keep=keep)
+                if reply:
+                    break
+        if not reply:
+            self.fail("JARVIS Link in Chrome isn't answering, so I can't close the tabs. Is Chrome open?")
+        elif reply.get("error"):
+            self.fail("Chrome wouldn't close them: %s." % reply["error"])
+        elif not reply.get("closed"):
+            self.say("There were no other tabs.")
+        else:
+            self.say("Closed %d tab%s%s." % (reply["closed"], "" if reply["closed"] == 1 else "s",
+                                            "" if keep else ", left you a fresh one"))
 
     def find_tab(self, m):
         target = m.group(1).lower()

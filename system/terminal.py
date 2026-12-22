@@ -5,14 +5,24 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 
 from system import desktop
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 MANUAL_RC = os.path.join(_HERE, "..", "tools", "manual_terminal.rc")
+MANUAL_FEED = os.path.join(_HERE, "..", "tools", "manual_feed.py")  # runs the shell and types at its prompt
 RUN_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "jarvis-%d" % os.getuid())
 DEFAULT_TERMINAL = 'gnome-terminal --title "JARVIS: manual commands" -- {script}'
+
+
+def command(title, role=None):
+    """The start of a command that opens a terminal titled `title` running what follows. gnome-terminal (role:
+    its window role); on Hyprland foot, with the role as its app id (system/desktop.py finds windows by it)."""
+    if desktop.hypr.ON:
+        return ["foot", "--title", title] + (["--app-id", role] if role else [])
+    return ["gnome-terminal", "--title", title] + (["--role", role] if role else []) + ["--"]
 RESULTS = os.path.join(RUN_DIR, "manual_results.jsonl")  # what you ran there: one JSON line per command
 
 
@@ -40,7 +50,6 @@ class ManualTerminal:
         os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
         self.fifo = os.path.join(RUN_DIR, "manual.fifo")
         self.pidfile = os.path.join(RUN_DIR, "manual.pid")
-        self.log = os.path.join(RUN_DIR, "manual.log")  # the window's output (`script`), read by the feeder
 
     def send(self, command, reason):
         """Show `command` pre-typed in the terminal. Returns False if it could only be printed."""
@@ -72,10 +81,8 @@ class ManualTerminal:
     def _open(self):
         if not os.path.exists(self.fifo):
             os.mkfifo(self.fifo, 0o600)
-        open(self.log, "w").close()
-        shell = "env JARVIS_FIFO=%s JARVIS_PIDFILE=%s JARVIS_LOG=%s JARVIS_RESULTS=%s bash --rcfile %s -i" % tuple(
-            shlex.quote(p) for p in (self.fifo, self.pidfile, self.log, RESULTS, MANUAL_RC))
-        script = "script -aqf %s -c %s" % (shlex.quote(self.log), shlex.quote(shell))
+        script = " ".join(shlex.quote(p) for p in (sys.executable, MANUAL_FEED, self.fifo, self.pidfile, RESULTS,
+                                                    "bash", "--rcfile", MANUAL_RC, "-i"))
         subprocess.Popen(self.terminal.replace("{script}", script), shell=True,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         deadline = time.time() + 10  # bashrc with ble.sh is slow on the Jetson

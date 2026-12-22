@@ -61,6 +61,9 @@ def problems(jarvis):
     # speaker.enabled is whether a voice is installed at all; speaker.muted is quiet mode, which you chose.
     if not jarvis.speaker.enabled:
         found["voice"] = "My voice isn't working: Piper and spd-say are both missing."
+    if not jarvis.settings.get("voice", True):  # voice: false (no mic, no spoken replies on purpose): none of these matter
+        for k in ("mic", "speaker", "voice"):
+            found.pop(k, None)
     jarvis.show_mutes(_asked=False, voice=jarvis.speaker.muted,
                       mic=jarvis.deaf or bool(mic and mic["mute"]), speaker=bool(out and out["mute"]))
 

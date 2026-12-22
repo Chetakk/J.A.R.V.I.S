@@ -41,7 +41,8 @@ class Calendar(GoogleSkill):
                "am I free at 3", "when am I free tomorrow afternoon", "join my meeting",
                "prep me for my next meeting (the docs, last email and chat with the people in it)",
                "schedule a meeting with <name> tomorrow at 3 (about <topic>, for 30 minutes)",
-               "accept the invite", "decline the invite", "turn off meeting mode", "show my meeting (its card)", "connect Google (sign in)")
+               "give me the meeting link", "accept the invite", "decline the invite", "turn off meeting mode",
+               "show my meeting (its card)", "connect Google (sign in)")
     gives = "speech and a card; heads-ups by themselves; joining opens the call in the browser"
     permission = "confirm"
     asks = "before scheduling a meeting or answering an invite (both email the other people)"
@@ -70,6 +71,9 @@ class Calendar(GoogleSkill):
              self.respond),
             (r"join (?:my |the |this |our )?(?:next |current )?(?:meeting|call|meet|zoom|video call)(?: call| link)?|"
              r"open (?:the |my )?(?:meeting|call|meet|zoom) link|join the (?:google )?meet", self.join),
+            (r"(?:(?:give|send|get|share|tell)(?: me)?|what(?:'s| is)|where(?:'s| is)) (?:the |my |this |our )?(?:next "
+             r"|current )?(?:meeting|call|meet|zoom|google meet|video call)(?: call)? (?:link|url)|(?:the |my )?"
+             r"(?:meeting|call|meet) (?:link|url)", self.meeting_link),
             (r"(?:turn|switch) (on|off) meeting mode|meeting mode (on|off)|(stop|start) (?:going quiet|meeting mode)"
              r"(?: (?:in|during) (?:meetings|calls))?", self.meeting_mode),
             (r"(?:show|open|bring up|bring back)(?: me)? (?:my |the )?(?:current )?meeting(?: card| mode)?(?: card)?(?: again)?|"
@@ -233,19 +237,33 @@ class Calendar(GoogleSkill):
             self.say("%s you're free %s." % (where.capitalize(), and_list("%s to %s" % (clock(a), clock(b))
                                                                         for a, b in gaps[:4])))
 
-    def join(self, m):
+    def _calls(self):
+        """(the call on now or starting within 10 minutes, else None; the next later one), both with a link, today."""
         now = time.time()
-        events = [e for e in self.meetings(now - 12 * 3600, now + 86400) if not e["all_day"] and e["end"] > now]
-        live = sorted((e for e in events if e["link"] and e["start"] - 600 <= now), key=lambda e: -e["start"])
+        events = [e for e in self.meetings(now - 12 * 3600, now + 86400)
+                  if not e["all_day"] and e["end"] > now and e["link"]]
+        live = sorted((e for e in events if e["start"] - 600 <= now), key=lambda e: -e["start"])
+        return (live[0] if live else None), next((e for e in events if e["start"] - 600 > now), None)
+
+    def join(self, m):
+        live, later = self._calls()
         if not live:
-            later = next((e for e in events if e["link"]), None)
             self.say("Your next call is %s %s, %s. Say join my meeting nearer the time." % (
-                later["title"], when(later["start"]), _in(later["start"] - now)) if later else
+                later["title"], when(later["start"]), _in(later["start"] - time.time())) if later else
                 "There's no meeting with a call link coming up today.")
             return
-        e = live[0]
-        self.open_url(e["link"], reply="Joining %s." % e["title"])
-        self._start_meeting_mode(e)
+        self.open_url(live["link"], reply="Joining %s." % live["title"])
+        self._start_meeting_mode(live)
+
+    def meeting_link(self, m):
+        """"give me the meeting link": the link in the chat (clickable on the phone), not read out."""
+        e = next((e for e in self._calls() if e), None)
+        if not e:
+            self.say("There's no meeting with a call link coming up today.")
+            return
+        on = "on now" if e["start"] <= time.time() else when(e["start"])
+        self.say("Here's the link for %s, %s." % (e["title"], on))
+        self.say(e["link"], aloud=False)
 
     def prep(self, m):
         now = time.time()
@@ -319,6 +337,19 @@ class Calendar(GoogleSkill):
         if not msgs:
             return None
         return person(msgs[0].get("sender", {}).get("displayName")), short(msgs[0].get("text"), 30)
+
+    def for_claude(self):
+        """The meeting on now or next, with its call link, for Claude's context: from the last poll, no Google call."""
+        now = time.time()
+        e = min((e for e in (self._snap or {}).values() if attending(e) and not e["all_day"] and e["end"] > now),
+                key=lambda e: e["start"], default=None)
+        if not e:
+            return ""
+        on = e["start"] <= now
+        return "%s: %s, %s%s%s." % ("Meeting on now" if on else "Next meeting", e["title"],
+                                     "until %s" % clock(e["end"]) if on else when(e["start"]),
+                                     ", with %s" % _people(e) if e["with"] else "",
+                                     ", call link %s" % e["link"] if e["link"] else ", no call link")
 
     # --- by itself: heads-ups, invites, meeting mode ---
 
@@ -428,8 +459,7 @@ class Calendar(GoogleSkill):
     def show_meeting(self, m):
         e = self.j.skills.focus_mode.meeting
         if not (e and self.j.skills.focusing()):
-            self.say("You're not in a meeting right now. Say join my meeting when it starts.")
-            return
+            return self.prep(m)  # not in one yet: the next meeting's card (time, Join, its docs) instead of a dead end
         self.j.show(self._meeting_card(e))
         self.say("Here's %s." % e["title"])
 

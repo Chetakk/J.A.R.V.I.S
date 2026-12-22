@@ -239,6 +239,12 @@ def grab(geometry):
         return None
     try:
         from PIL import Image
+        from system import hypr
+        if hypr.ON:  # (Wayland: X11 can't read other apps' windows)
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix=".png") as f:
+                hypr.screenshot(f.name, (max(geometry[0], 0), max(geometry[1], 0), geometry[2], geometry[3]))
+                return Image.open(f.name).convert("RGB"), (max(geometry[0], 0), max(geometry[1], 0))
         from Xlib import X, display
         d = display.Display()
         root = d.screen().root

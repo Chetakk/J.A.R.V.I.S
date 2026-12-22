@@ -14,6 +14,7 @@ import random
 import re
 import shlex
 import string
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -89,6 +90,19 @@ def clock(ts):
 
 class HubDown(Exception):
     pass
+
+
+def down():
+    """What to say when the hub doesn't answer: how to start it where it's installed, plainly where it isn't (a
+    machine without it was told to start a unit it hasn't). Both read as a failure (skills/tasks.py FAIL_LINE)."""
+    try:
+        here = subprocess.run(["systemctl", "--user", "cat", "day-tracker.service"], capture_output=True,
+                              timeout=3).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        here = False
+    if here:
+        return "I can't reach the day tracker. Start it with: systemctl --user start day-tracker."
+    return "There's no day tracker on this computer, so I can't do that here."
 
 
 def new_id():
@@ -242,7 +256,7 @@ class DayTracker(Skill):
             try:
                 return fn(self, *a)
             except HubDown:
-                self.say("The day tracker isn't running. Start it with: systemctl --user start day-tracker.")
+                self.say(down())
         wrapped.__name__ = fn.__name__
         return wrapped
 
@@ -690,7 +704,7 @@ class DayTracker(Skill):
         try:
             self._call("GET", "/api/ping")
         except HubDown:
-            self.say("The day tracker isn't running. Start it with: systemctl --user start day-tracker.")
+            self.say(down())
             return
         self.j.executor.run("xdg-open %s" % shlex.quote(HUB + "/" + where),
                             reply="Here's the big timer." if where else "Opening the day tracker.", window=True)

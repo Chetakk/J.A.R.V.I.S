@@ -229,3 +229,10 @@ weather:
 messages:
   personal: ["Rupa 🎀"]  # matched inside the name: just "Rupa" also caught "Shweta (Rupa)", "Rupa Jkn Frn"
   quiet_chats: []
+
+# Web page (system/remote.py): the picker by the text box chooses which machine's JARVIS a request goes to; the page
+# passes it on over Tailscale. Every machine needs the same ~/.local/share/jarvis/remote_key.
+remote:
+  devices:
+    Desktop: http://100.87.168.57:8765
+    Laptop: http://100.92.175.7:8765

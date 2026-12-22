@@ -137,7 +137,13 @@ def run_watcher_rounds(monkeypatch, jv, rounds):
                                   "remind me in 20 minutes to stretch", "what are my reminders"])
 def test_hub_down_is_said_not_pretended(jv, text):  # no Hub: nothing answers on :7313
     jv.do(text)
-    assert jv.said == ["The day tracker isn't running. Start it with: systemctl --user start day-tracker."]
+    assert jv.said == ["I can't reach the day tracker. Start it with: systemctl --user start day-tracker."]
+
+
+def test_no_day_tracker_here_isnt_told_to_start_it(jv):  # a laptop without the unit: systemctl can't start it
+    jv.shell.on(r"systemctl --user cat day-tracker", code=1)
+    jv.do("add buy milk to my todo list")
+    assert jv.said == ["There's no day tracker on this computer, so I can't do that here."]
 
 
 def test_cancel_a_reminder_that_isnt_there(jv, hub):

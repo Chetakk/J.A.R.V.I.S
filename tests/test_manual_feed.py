@@ -71,3 +71,46 @@ def test_claude_hears_what_was_run(monkeypatch, tmp_path):
     news = hook.terminal_news("s1")
     assert "$ make install\n(in /src, exit code 2)\nerror: no rule" in news
     assert hook.terminal_news("s1") == ""  # told once
+
+
+def test_a_command_is_typed_at_a_real_prompt_and_waits_for_enter(tmp_path):
+    """The feeder runs the shell in its own pty and types there (kernels with legacy_tiocsti=0 refuse TIOCSTI, and
+    the command never appeared): it shows at the prompt, and only Enter runs it."""
+    import base64
+    import pty
+    import select
+    import time
+    fifo, pidfile, ran = str(tmp_path / "fifo"), str(tmp_path / "pid"), tmp_path / "ran"
+    os.mkfifo(fifo)
+    argv = [sys.executable, os.path.join(os.path.dirname(__file__), "..", "tools", "manual_feed.py"), fifo, pidfile,
+            str(tmp_path / "results"), "bash", "--norc", "--noprofile", "-i"]
+    env = dict(os.environ, PS1="$ ")
+    pid, master = pty.fork()
+    if pid == 0:
+        try:  # os.execve: conftest stubs execv/execvp so tests never run real programs; this one is a bare bash
+            os.execve(sys.executable, argv, env)
+        finally:
+            os._exit(127)
+    out = [b""]
+
+    def until(cond, seconds=10):
+        end = time.time() + seconds
+        while not cond() and time.time() < end:
+            if select.select([master], [], [], 0.1)[0]:
+                try:
+                    out[0] += os.read(master, 65536)
+                except OSError:
+                    break
+        return cond()
+
+    assert until(lambda: os.path.exists(pidfile))
+    fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+    os.write(fd, b"risky\t" + base64.b64encode(b"touch " + str(ran).encode()) + b"\n")
+    os.close(fd)
+    assert until(lambda: b"# \xe2\x9a\xa0 risky" in out[0])  # typed at the prompt
+    assert not until(ran.exists, 1)  # ...not run
+    os.write(master, b"\r")
+    assert until(ran.exists)  # Enter runs it
+    os.write(master, b"exit\r")
+    assert until(lambda: not os.path.exists(pidfile))
+    os.waitpid(pid, 0)

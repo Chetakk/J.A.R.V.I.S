@@ -10,7 +10,7 @@ import time
 from skills.base import Skill
 from skills.helpers import HOME, PROJECTS, and_list, or_list
 from skills.notes import load_notes, save_notes
-from system import desktop
+from system import desktop, terminal
 
 
 class Projects(Skill):
@@ -194,7 +194,7 @@ class Projects(Skill):
         inner = "cd %s && %s build; echo; read -rp 'Press Enter to close. '" % (
             shlex.quote(PROJECTS), shlex.quote(_biztel()))
         desktop.go_to_jarvis_workspace()
-        subprocess.Popen(["gnome-terminal", "--title", "biztel build", "--", "bash", "-c", inner],
+        subprocess.Popen(terminal.command("biztel build") + ["bash", "-c", inner],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         self.say("Opening the project builder. Answer its questions in the terminal.")
 

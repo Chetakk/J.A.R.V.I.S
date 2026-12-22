@@ -8,6 +8,9 @@ CONTACTS = ("Row: 0 display_name=Mom, data1=+91 98765 43210\n"
 UI = ('<?xml version="1.0"?><hierarchy><node text="" content-desc="" bounds="[0,0][1080,2400]">'
       '<node text="Hello" content-desc="" bounds="[0,100][500,200]"/>'
       '<node text="" content-desc="Send" bounds="[900,2200][1000,2300]"/></node></hierarchy>')
+DEVICES = ("({objectpath '/org/gnome/Shell/Extensions/GSConnect/Device/old1': {'org.gnome.Shell.Extensions.GSConnect.Device'"
+           ": {'Connected': <false>, 'Id': <'old1'>, 'Paired': <true>}}, '/org/gnome/Shell/Extensions/GSConnect/Device/abc123"
+           "': {'org.gnome.Shell.Extensions.GSConnect.Device': {'Connected': <true>, 'Id': <'abc123'>, 'Paired': <true>}}},)\n")
 BATTERY = "((true, signature '(bsii)', [<(true, 'battery-good-symbolic', 64, 3000)>]),)\n"
 
 
@@ -20,7 +23,7 @@ def ph(jv, monkeypatch):
     jv.shell.on(r"^adb -s \S+ shell wm size", out="Physical size: 1080x2400\n")
     jv.shell.on(r"^adb -s \S+ shell dumpsys battery", out="  status: 2\n  level: 76\n")
     jv.shell.on(r"^adb devices$", out="List of devices attached\n192.168.1.7:5555\tdevice\n")
-    jv.shell.on(r"^gjs .*--list-devices", out="abc123\n")
+    jv.shell.on(r"GetManagedObjects", out=DEVICES)  # abc123 is the connected one
     jv.shell.on(r"Actions\.Describe battery", out=BATTERY)
     monkeypatch.setattr(phone.os.path, "exists", lambda p, _e=phone.os.path.exists: p == phone.GSCONNECTS[0] or _e(p))
     monkeypatch.setattr(phone.files, "recent_file", lambda: None)
@@ -84,7 +87,7 @@ def test_battery_from_gsconnect(ph):
 
 
 def test_battery_from_adb_without_gsconnect(ph):
-    ph.shell.on(r"^gjs .*--list-devices", out="")
+    ph.shell.on(r"GetManagedObjects", out="")
     ph.do("phone battery")
     assert ph.says("76 percent and charging")
 
@@ -132,7 +135,7 @@ def test_ring_through_gsconnect(ph):
 
 
 def test_gsconnect_not_seeing_the_phone_is_said(ph):
-    ph.shell.on(r"^gjs .*--list-devices", out="")
+    ph.shell.on(r"GetManagedObjects", out="")
     ph.do("find my phone")
     assert ph.says("GSConnect can't see it")
 
@@ -171,7 +174,7 @@ def test_a_screenshot_still_being_saved_is_waited_for(ph, monkeypatch):
 
 def test_send_a_screenshot_takes_one(ph):
     ph.do("send a screenshot to my phone")
-    shot = ph.shell.ran(r"^gnome-screenshot -f ")
+    shot = ph.shell.ran(r"^(?:gnome-screenshot -f|grim) ")  # (grim on Hyprland)
     assert shot and "Pictures/Screenshot from " in shot[0] and "Screenshot from" in action(ph, "shareFile")[0]
 
 
@@ -251,8 +254,10 @@ def heard(ph):
 
 
 def test_a_phone_message_is_said_as_it_comes(ph, heard):
-    heard.add(*WHATSAPP)
-    assert heads_ups(ph) == ["WhatsApp from Mom: are you coming?"]
+    heard.add(*WHATSAPP)  # who it's from and a question, never the text itself (system/messages.py)
+    said = [ph.j.inbox.get_nowait() for _ in range(ph.j.inbox.qsize())]
+    assert len(said) == 1 and said[0][0] in ("say", "ask") and "Mom" in said[0][1]
+    assert "are you coming" not in said[0][1]
 
 
 def test_a_call_is_said(ph, heard):

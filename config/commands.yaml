@@ -127,7 +127,7 @@ commands:
   # --- apps ---
   - name: open_terminal
     say: [open terminal, launch terminal, new terminal]
-    run: gnome-terminal
+    run: '[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && foot || gnome-terminal'
     window: true
     process: ""
     reply: ["Opening a terminal", "Terminal coming up", "A terminal, as requested", "Terminal's open. Type responsibly", "A fresh terminal, cursor blinking", "Terminal's up", "Here's your terminal"]
@@ -238,30 +238,30 @@ commands:
   # --- screen ---
   - name: screenshot
     say: [take a screenshot, take screenshot, screenshot]
-    run: gnome-screenshot
+    run: '[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && grim || gnome-screenshot'
     reply: ["Screenshot taken, it's in Pictures", "Captured. It's in Pictures", "Snap. It's in Pictures", "Got it. Saved to Pictures for posterity", "Got it. It's in Pictures", "Screenshot saved in Pictures"]
 
   - name: screenshot_clipboard
     say: [take a screenshot and copy it to my clipboard, take a screenshot and copy it to the clipboard,
           take a screenshot and copy it, screenshot to clipboard, screenshot to my clipboard, copy a screenshot,
           copy a screenshot to my clipboard, screenshot and copy it, take a screenshot to my clipboard]
-    run: gnome-screenshot -c
+    run: '[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && grim - | wl-copy -t image/png || gnome-screenshot -c'
     reply: ["Screenshot's on your clipboard", "Captured and copied. Paste away", "On your clipboard. Ready to paste"]
 
   - name: screenshot_area
     say: [screenshot area, screenshot a region, take a screenshot of an area]
-    run: gnome-screenshot -a
+    run: '[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && slurp | grim -g - || gnome-screenshot -a'
     reply: ["Drag to select the area", "Pick the area, I'll capture it", "Draw a box around it, I'll do the rest", "Pick your spot", "Select the area to capture", "Draw a box around what you want"]
 
   - name: lock_screen
     say: [lock screen, lock the screen, lock my computer]
-    run: loginctl lock-session
+    run: '[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && caelestia shell lock lock || loginctl lock-session'
     reply: ["Locking the screen", "Locking up. I'll keep watch", "Locked. Nobody gets past me", "Screen locked. I'm on guard", "Screen locked", "Locking it. Nobody gets in"]
     ask: "Lock the screen now?"
 
   - name: screenshot_window
     say: [screenshot window, screenshot this window, take a screenshot of the window]
-    run: gnome-screenshot -w
+    run: '[ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && hyprctl -j activewindow | jq -r ''"\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"'' | grim -g - || gnome-screenshot -w'
     reply: ["Window captured, it's in Pictures", "Window screenshot saved in Pictures", "Window snapped. It's in Pictures", "Got the window. It's in Pictures"]
 
   # Brightness is software dimming (xrandr): the HDMI monitor has no backlight control here.

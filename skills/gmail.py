@@ -50,6 +50,7 @@ class Gmail(GoogleSkill):
         super().__init__(jarvis)
         self.last = None  # (message, when): the email "this email" / "reply" means
         self._seen = self.last_seen()  # unread id -> when the watcher first saw it (None until its first look)
+        self.unread = None  # the last poll's unread inbox ids, newest first: the phone app's Today reads these
         self._writes_to = {}  # address -> True if you've ever sent them mail
         self._me = None
 
@@ -311,6 +312,7 @@ class Gmail(GoogleSkill):
         ids = [x["id"] for x in google.run(gm.users().messages().list(
             userId="me", q="((%s) OR from:%s) is:unread newer_than:1d" % (INBOX, DOCS),
             maxResults=10)).get("messages") or []]
+        self.unread = ids
         now = time.time()
         if self._seen is None:
             self._seen = {i: now for i in ids}

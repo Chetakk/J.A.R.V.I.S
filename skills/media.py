@@ -5,7 +5,10 @@ follows the song, and stays on screen while it plays (it hides by itself only on
 Through JARVIS Link (tools/chrome-link) it also drives Spotify's own page: "play <a playlist, album or artist of
 yours>", "play <song> by <artist>" / "play <x> on spotify" (Spotify's search), "play my usual", "what playlists do I
 have", shuffle, repeat, "like this song", "spotify volume 40". Your library is kept in STORE, with how often JARVIS
-played each one: what you usually listen to is the most played, then Spotify's own Recents order."""
+played each one: what you usually listen to is the most played, then Spotify's own Recents order.
+Spotify's desktop app (the snap) is driven through its own MPRIS player instead: the same card and buttons, shuffle,
+repeat and volume as its properties, "play <x>" as a spotify: link (your library's, else Spotify's search shown in the
+app), and "like this song" as its Alt+Shift+B key."""
 import hashlib
 import json
 import os
@@ -126,8 +129,17 @@ class Media(Skill):
                 self.fail("Hmm, Spotify didn't start.")
                 return
         end = time.time() + 30  # a cold start is the window, then the web player loading
+        player = None
         while time.time() < end:
             time.sleep(1.5)
+            player = _desktop()
+            if player:  # the desktop app: its player is on the bus once it's up; Play resumes what it had on
+                player[1].call_sync("Play", None, 0, 2000, None)
+                time.sleep(1.5)
+                if _status(player[1]) == "Playing":
+                    self.follow(spotify=True)
+                    return
+                continue
             win = desktop.find_window(WINDOW)
             if not win:
                 continue
@@ -139,8 +151,8 @@ class Media(Skill):
             if player and _mpris_status(player[1]) == "Playing":
                 self.follow(spotify=True)
                 return
-        self.fail("Spotify's open, but it didn't start playing. Pick something in it and say what's playing." if win
-                  else "Spotify didn't open its window.")
+        self.fail("Spotify's open, but it didn't start playing. Pick something in it and say what's playing." if
+                  win or player else "Spotify didn't open its window.")
 
     def follow(self, spotify=False):
         """Show the now-playing card and keep it in step (song, pause, art) while it's on screen."""
@@ -192,7 +204,7 @@ class Media(Skill):
 
     def _ready(self):
         """True once Spotify's page answers; starts it when it isn't open (False when it can't be reached)."""
-        if _page("state"):
+        if _desktop() or _page("state"):
             return True
         if desktop.find_window(WINDOW):
             self.fail("Spotify's open, but JARVIS Link can't reach it. Reload JARVIS Link in chrome://extensions.")
@@ -209,7 +221,7 @@ class Media(Skill):
         end = time.time() + 30
         while time.time() < end:
             time.sleep(1.5)
-            if _page("state"):
+            if _desktop() or _page("state"):
                 return True
         self.fail("Spotify didn't open its window.")
         return None
@@ -227,8 +239,20 @@ class Media(Skill):
         ready = self._ready()
         if not ready:
             return ready  # False: no Spotify at all, so the browser / Claude can have it
-        path = item["path"] if item else "/search/" + urllib.parse.quote(said) + ("/tracks" if song else "")
-        r = _page("play", timeout=12, path=path)
+        app = _desktop()
+        if app and not item:  # the desktop app can't be told to play a search: show it, you pick
+            _open(app[1], "spotify:search:" + urllib.parse.quote(said))
+            win = _window()
+            if win:
+                desktop.focus(win)
+            self.say("Here's Spotify's search for %s." % said)
+            return
+        if app:
+            _open(app[1], "spotify:" + item["path"].strip("/").replace("/", ":"))  # /playlist/ID: spotify:playlist:ID
+            r = {"played": True}
+        else:
+            path = item["path"] if item else "/search/" + urllib.parse.quote(said) + ("/tracks" if song else "")
+            r = _page("play", timeout=12, path=path)
         if not (r and r.get("played")):
             self.fail("Spotify didn't find %s." % said if not item else "Spotify wouldn't play %s." % item["name"])
             return
@@ -251,7 +275,8 @@ class Media(Skill):
     def show_library(self, fresh=False):
         lib = self.library(fresh=fresh)
         if not lib:
-            self.fail("I haven't seen your Spotify library yet. Open Spotify and ask again.")
+            self.fail("The Spotify app doesn't tell me your library. Open open.spotify.com in Chrome once and ask again."
+                      if _desktop() else "I haven't seen your Spotify library yet. Open Spotify and ask again.")
             return
         usual = self._usual(3)
         self.j.show({"id": "spotify-library", "title": "Your Spotify",
@@ -272,7 +297,13 @@ class Media(Skill):
         return r
 
     def toggle(self, what, on):
-        r = self._control(what, on=on, timeout=4)
+        app = _desktop()
+        if app and what == "shuffle":
+            r = {what: _prop(app[1], "Shuffle", ("b", on))}
+        elif app:
+            r = {what: LOOPS.get(_prop(app[1], "LoopStatus", ("s", {True: "Playlist", "one": "Track"}.get(on, "None"))))}
+        else:
+            r = self._control(what, on=on, timeout=4)
         if r is None:
             return
         now = r.get(what)
@@ -284,14 +315,25 @@ class Media(Skill):
                       "Back in order, as the artist intended.", "Back in order."])
 
     def like(self):
+        win = _desktop() and _window()
+        if win:  # no like over MPRIS; this key toggles, so on a song you already liked it un-likes
+            desktop.focus(win)
+            time.sleep(0.4)
+            desktop.keys("alt+shift+b")
+            self.say("Liked.")
+            return
         r = self._control("like")
         if r is not None:
-            self.say(["Added to your Liked Songs.",
-                      "Liked. It's in your Liked Songs."] if r.get("liked") else "Hmm, it didn't take.",
-                      "Liked. It's in your Liked Songs. Good taste.",
-                      "That like didn't stick, I'm afraid.")
+            self.say(["Added to your Liked Songs.", "Liked. It's in your Liked Songs.",
+                      "Liked. It's in your Liked Songs. Good taste."] if r.get("liked") else
+                     ["Hmm, it didn't take.", "That like didn't stick, I'm afraid."])
 
     def spotify_volume(self, percent=None, step=0):
+        app = _desktop()
+        if app:
+            to = percent / 100 if percent is not None else _prop(app[1], "Volume") + 0.15 * step
+            self.say("Spotify at %d%%." % round(_prop(app[1], "Volume", ("d", max(0.0, min(1.0, to)))) * 100))
+            return
         state = _page("state") or {}
         to = percent / 100 if percent is not None else (state.get("volume") or 0.5) + 0.15 * step
         r = self._control("volume", to=max(0.0, min(1.0, to)))
@@ -391,6 +433,49 @@ def _page(do, timeout=3.0, **args):
     return result if isinstance(result, dict) and "error" not in result else None
 
 
+LOOPS = {"Playlist": True, "Track": "one", "None": False}  # MPRIS LoopStatus: toggle()'s repeat
+
+
+def _desktop():
+    """(name, proxy) of Spotify's desktop app (the snap) on the bus, or None."""
+    player = _spotify_player()
+    return player if player and _is_desktop(player[0]) else None
+
+
+def _is_desktop(name):
+    return bool(re.fullmatch(r"org\.mpris\.MediaPlayer2\.spotify(?:\.instance\d+)?", name))
+
+
+def _window():
+    """The desktop app's window (its class is Spotify; a title with "Spotify" in it could be anything)."""
+    return next((w for w in desktop.windows() if "spotify" in w.wm_class.split()), None)
+
+
+def _open(proxy, uri):
+    from gi.repository import GLib
+    proxy.call_sync("OpenUri", GLib.Variant("(s)", (uri,)), 0, 2000, None)
+
+
+def _prop(proxy, name, value=None):
+    """A Player property asked of the player itself (the proxy's cache lags), after setting it to value=(type, v)."""
+    from gi.repository import GLib
+    iface = "org.mpris.MediaPlayer2.Player"
+    if value:
+        proxy.call_sync("org.freedesktop.DBus.Properties.Set",
+                        GLib.Variant("(ssv)", (iface, name, GLib.Variant(*value))), 0, 2000, None)
+        time.sleep(0.3)  # Spotify applies it, then answers
+    return proxy.call_sync("org.freedesktop.DBus.Properties.Get", GLib.Variant("(ss)", (iface, name)), 0, 2000,
+                           None).unpack()[0]
+
+
+def _status(proxy):
+    """PlaybackStatus asked again: a proxy's cached one stays as it was when the proxy was made."""
+    try:
+        return _prop(proxy, "PlaybackStatus")
+    except Exception:
+        return _mpris_status(proxy)
+
+
 def _load():
     try:
         with open(STORE) as f:
@@ -486,9 +571,11 @@ def _spotify_player():
 
 
 def _is_spotify(name):
-    """True if the bus name is Chrome's player and it holds Spotify: Spotify's window is open and the song names an
+    """True for Spotify's desktop app, or if the bus name is Chrome's player and it holds Spotify: Spotify's window is open and the song names an
     album (YouTube's videos don't). Spotify runs in your main Chrome, which also plays YouTube, on the same bus.
     shortcut: YouTube Music names an album too; tell them apart (e.g. by window title) if both get used."""
+    if _is_desktop(name):
+        return True
     if "chrom" not in name or not desktop.find_window(WINDOW):
         return False
     try:

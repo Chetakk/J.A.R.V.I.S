@@ -8,13 +8,22 @@ import json
 import math
 import os
 import re
+import threading
 import time
 
 import gi
 
 gi.require_version("Gtk", "3.0")
-gi.require_version("AppIndicator3", "0.1")
-from gi.repository import AppIndicator3, Gdk, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+try:  # the tray icon; a machine without it still runs JARVIS, with no tray icon
+    gi.require_version("AppIndicator3", "0.1")
+    from gi.repository import AppIndicator3  # noqa: E402
+except (ValueError, ImportError):
+    try:  # newer Ubuntu has only Ayatana's, the same API (its typelib may be in ~/.local/share/jarvis/typelib: jarvis.py)
+        gi.require_version("AyatanaAppIndicator3", "0.1")
+        from gi.repository import AyatanaAppIndicator3 as AppIndicator3  # noqa: E402
+    except (ValueError, ImportError):
+        AppIndicator3 = None
 import cairo  # noqa: E402
 
 from system.browser import on_link  # noqa: E402
@@ -146,6 +155,20 @@ def _selection(label):
 def _icon_name(state, silent, deaf):
     """The tray icon for a state and what's muted; _build_tray writes one SVG per combination."""
     return "jarvis-%s%s%s" % (state, "-silent" if silent else "", "-deaf" if deaf else "")
+
+
+def screen_area(work=True, below=0):
+    """The screen JARVIS's windows go on: monitor 0's work area (work=False: all of it). On Hyprland, the focused
+    monitor without Caelestia's bar and border (XWayland doesn't know they're there); `below` is added to its
+    height there, so a window placed by the whole-screen sum (the bar, half in GNOME's dock) sits just above them."""
+    from system import hypr
+    area = hypr.usable() if hypr.ON else None
+    if area:  # (8 px in from each side: clear of Caelestia's rounded frame)
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = area[0] + 8, area[1], area[2] - 16, area[3] + below
+        return rect
+    mon = Gdk.Display.get_default().get_monitor(0)
+    return mon.get_workarea() if work else mon.get_geometry()
 
 
 def _make_transparent(win):
@@ -338,6 +361,10 @@ class UI:
     """All methods are safe to call from any thread."""
 
     def __init__(self, cfg, on_text, on_command, is_speaking):
+        from system import hypr
+        if hypr.ON:
+            hypr.add_ui_rule()
+            threading.Thread(target=hypr.hide_over_fullscreen, name="hide-over-fullscreen", daemon=True).start()
         self.on_text = on_text          # typed text from the chat panel
         self.on_command = on_command    # menu actions, sent as slash commands / phrases
         self.is_speaking = is_speaking
@@ -1278,11 +1305,14 @@ class UI:
                     look["slash"] = SLASH.format(ring=look["ring"]) if silent else ""
                     with open(os.path.join(icon_dir, _icon_name(name, silent, deaf) + ".svg"), "w") as f:
                         f.write(ICON_SVG.format(**look))
-        ind = self.tray = AppIndicator3.Indicator.new("jarvis", "jarvis-idle",
-                                                      AppIndicator3.IndicatorCategory.APPLICATION_STATUS)
-        ind.set_icon_theme_path(icon_dir)
-        ind.set_status(AppIndicator3.IndicatorStatus.ACTIVE)
-        ind.set_title("JARVIS")
+        if AppIndicator3:
+            ind = self.tray = AppIndicator3.Indicator.new("jarvis", "jarvis-idle",
+                                                          AppIndicator3.IndicatorCategory.APPLICATION_STATUS)
+            ind.set_icon_theme_path(icon_dir)
+            ind.set_status(AppIndicator3.IndicatorStatus.ACTIVE)
+            ind.set_title("JARVIS")
+        else:  # no tray library (e.g. Hyprland without it): the menu is still built, for right-clicking the orb
+            ind = self.tray = type("NoTray", (), {"__getattr__": lambda self, name: lambda *a, **k: None})()
 
         m = self.menu = Gtk.Menu()
         self.status_item = Gtk.MenuItem(label="JARVIS: Starting…")

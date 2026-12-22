@@ -21,7 +21,7 @@ from collections import deque
 
 import yaml
 
-from system import desktop
+from system import desktop, terminal
 
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
@@ -196,8 +196,7 @@ class Projects:
         inner = "%s run %s; echo; read -rp 'Stopped. Press Enter to close. '" % (
             shlex.quote(biztel), shlex.quote(p.path))
         desktop.go_to_jarvis_workspace()
-        subprocess.Popen(["gnome-terminal", "--title", "biztel run · %s" % p.name, "--role", _role(p),
-                          "--", "bash", "-c", inner],
+        subprocess.Popen(terminal.command("biztel run · %s" % p.name, _role(p)) + ["bash", "-c", inner],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         if on_up:
             threading.Thread(target=self._wait_up, args=(p, on_up), daemon=True).start()

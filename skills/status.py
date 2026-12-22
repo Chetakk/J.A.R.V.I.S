@@ -52,7 +52,7 @@ class Status(Skill):
     def status(self, m=None):
         j = self.j
         voice = {"idle": "listening for my name", "off": "voice input is off", "starting": "still starting"}.get(
-            j.rest, j.rest)
+            j.rest, j.rest) if j.settings.get("voice", True) else "voice input is off"
         try:
             if getattr(j.whisper, "ears", False):  # Ears has no port: it's a process JARVIS started
                 if not j.whisper._ping():

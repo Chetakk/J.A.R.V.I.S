@@ -137,3 +137,77 @@ def test_skip_and_restart_seek_the_playing_player(jv, monkeypatch):
     jv.do("rewind 10 seconds")
     jv.do("restart this song")
     assert p.calls == ["Seek", "Seek", "SetPosition"]
+
+
+class App(Player):
+    """Spotify's desktop app (the snap) on the bus: its properties are read and set over MPRIS."""
+
+    def __init__(self, status="Playing"):
+        super().__init__("Kaise Manaye", ["Arpit Bala"], status)
+        self.live = {"Shuffle": False, "LoopStatus": "None", "Volume": 0.5, "PlaybackStatus": status}
+        self.opened = []
+
+    def call_sync(self, method, args=None, *a):
+        self.calls.append(method)
+        if method == "OpenUri":
+            self.opened.append(args.unpack()[0])
+        if method == "Play":
+            self.live["PlaybackStatus"] = "Playing"
+        if method.endswith("Set"):
+            _, name, value = args.unpack()
+            self.live[name] = value
+        if method.endswith("Get"):
+            return type("R", (), {"unpack": lambda _: (self.live[args.unpack()[1]],)})()
+
+
+@pytest.fixture
+def app(jv, page, monkeypatch):
+    a = App()
+    monkeypatch.setattr(media, "_spotify_player", lambda: ("org.mpris.MediaPlayer2.spotify", a))
+    monkeypatch.setattr(media, "_mpris_player", lambda: ("org.mpris.MediaPlayer2.spotify", a))
+    jv.desktop.add("Arpit Bala - Kaise Manaye", "Spotify", front=False)
+    return a
+
+
+def test_desktop_app_shuffle_repeat_volume_are_its_properties(jv, app, page):
+    for text in ("shuffle on", "repeat this song", "repeat off", "spotify volume 40", "turn spotify up"):
+        jv.do(text)
+    assert jv.said == ["Shuffle on.", "Repeating this song.", "Repeat off.", "Spotify at 40%.", "Spotify at 55%."]
+    assert app.live["Shuffle"] is True and app.live["LoopStatus"] == "None" and not page.calls
+
+
+
+
+def test_desktop_app_play_x_opens_spotifys_search_in_it(jv, app, page):
+    jv.do("play blinding lights by the weeknd")
+    assert app.opened == ["spotify:search:blinding%20lights%20by%20the%20weeknd"] and page.played() == []
+    assert jv.desktop.did("focus") == ["Arpit Bala - Kaise Manaye"]
+    assert jv.said == ["Here's Spotify's search for blinding lights by the weeknd."]
+
+
+def test_desktop_app_plays_one_of_yours_by_its_link(jv, app, page, monkeypatch):
+    monkeypatch.setattr(media, "_load", lambda: {"library": page.items, "at": 1e12})
+    monkeypatch.setattr(media, "_save", lambda d: None)
+    jv.do("play chill vibes")
+    assert app.opened == ["spotify:playlist:abc"] and page.played() == []
+
+
+def test_desktop_app_like_is_its_key_and_the_card_is_spotifys(jv, app):
+    jv.do("like this song")
+    assert jv.desktop.did("keys") == ["alt+shift+b"] and jv.said == ["Liked."]
+    jv.do("what's playing")
+    c = [c for c in jv.cards if c.get("id") == "playing"][-1]
+    assert c["title"] == "Spotify" and "like: like this song" in c["text"]
+
+
+def test_play_music_starts_the_desktop_app_and_presses_play(jv, monkeypatch):
+    a, state = App(status="Paused"), {"up": False}
+    monkeypatch.setattr(media, "time", Clock())
+    monkeypatch.setattr(media, "_spotify_player", lambda: ("org.mpris.MediaPlayer2.spotify", a) if state["up"] else None)
+    monkeypatch.setattr(jv.j.apps, "find", lambda name: {"name": "Spotify", "process": ""})
+    monkeypatch.setattr(jv.j.apps, "launch", lambda app, paths=(): state.update(up=True) or True)
+    monkeypatch.setattr(media.desktop, "go_to_jarvis_workspace", lambda: None)
+    jv.do("play some music")
+    jv.settle()  # the card's thread starts once the app plays, after do() looked
+    assert "Play" in a.calls and not jv.desktop.did("keys")
+    assert [c for c in jv.cards if c.get("title") == "Spotify"]

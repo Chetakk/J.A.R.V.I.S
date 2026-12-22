@@ -19,7 +19,7 @@ for _n, (_word, _nth) in enumerate(zip(
     ORDINALS.update({_word: _n, _nth: _n, "%dth" % _n: _n})
 # Longest first, so "seventeen" isn't read as "seven"; up to two digits, for long lists ("number 12").
 NTH = r"(%s|\d\d?)" % "|".join(sorted(ORDINALS, key=len, reverse=True))
-TERMINALS = ("gnome-terminal", "xterm", "terminator", "tilix", "kitty", "alacritty", "konsole")
+TERMINALS = ("gnome-terminal", "xterm", "terminator", "tilix", "kitty", "alacritty", "konsole", "foot")
 typed_until = 0.0  # JARVIS's own clipboard use (typing) isn't a copy of yours
 
 

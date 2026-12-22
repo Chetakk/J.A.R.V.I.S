@@ -15,7 +15,7 @@ import datetime
 import time
 
 from skills.base import Skill
-from skills.daytracker import NAMES, DayTracker, HubDown, spoken, totals
+from skills.daytracker import NAMES, DayTracker, HubDown, down, spoken, totals
 from skills.helpers import and_list
 from skills.todos import _short
 
@@ -164,8 +164,7 @@ class Briefing(Skill):
         try:
             state = self.hub._state()
         except HubDown:
-            return ({"title": "Briefing: " + date, "text": "The Day Tracker isn't running, so there are no to-dos, "
-                     "reminders or time to show. Start it with: `systemctl --user start day-tracker`"},
+            return ({"title": "Briefing: " + date, "text": "No to-dos, reminders or time to show. " + down()},
                     "It's %s. The day tracker isn't running, so I can't see your to-dos or reminders." % date)
         reminders = sorted((r for r in state.get("reminders") or []
                             if now * 1000 <= r["at"] < (midnight + 86400) * 1000), key=lambda r: r["at"])
@@ -231,8 +230,7 @@ class Briefing(Skill):
         try:
             return self.hub._state()
         except HubDown:
-            self.say("The Day Tracker isn't running, so I can't see your time. Start it with systemctl --user "
-                     "start day-tracker.")
+            self.say(down())
             return None
 
     def day_card(self):

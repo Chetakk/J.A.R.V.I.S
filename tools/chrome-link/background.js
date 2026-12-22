@@ -1,6 +1,6 @@
 // JARVIS Link: answers JARVIS (through the native host tools/chrome-link/host.py) about the tab you're looking at.
 // "page": its video and link titles; "open": go to a URL in that tab; "label": number links on screen;
-// "fullscreen" / "video": the biggest video; "tabs" / "focus_tab": every tab; "agent": the browser agent's calls
+// "fullscreen" / "video": the biggest video; "tabs" / "focus_tab" / "close_tabs": every tab; "agent": the browser agent's calls
 // (read, click, type, ...) in your own Chrome, see agent() below. Nothing is sent anywhere but JARVIS.
 importScripts("page.js");  // pageText, interactive, article, SECRET: what the agents read off a page
 const HOST = "com.jarvis.link";
@@ -45,6 +45,13 @@ async function handle(msg) {
     return {result: r && r.result};
   }
   if (msg.op === "agent") return agent(msg);
+  if (msg.op === "close_tabs") {  // "close all tabs": the front normal window (not Spotify's app window) keeps
+    const win = await chrome.windows.getLastFocused({windowTypes: ["normal"], populate: true});  // a blank new tab
+    const close = win.tabs.filter((t) => !(msg.keep && t.active)).map((t) => t.id);  // keep: the one you're on
+    if (!msg.keep) await chrome.tabs.create({windowId: win.id, active: true});
+    if (close.length) await chrome.tabs.remove(close);
+    return {closed: close.length};
+  }
   const tab = await activeTab();
   if (!tab) return {error: "no tab"};
   if (msg.op === "page") {

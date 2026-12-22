@@ -47,6 +47,7 @@ class GoogleChat(GoogleSkill):
         self._me = None
         self.last_space = None  # (space name, who, when): what "reply saying..." answers
         self._names = {}  # direct message space -> the other person's name
+        self.items = None  # the last day's messages from others, kept up to date by poll() once Today has filled it
 
     def patterns(self):
         return [
@@ -396,8 +397,12 @@ class GoogleChat(GoogleSkill):
                 it = _item(x, s, self.me())
                 if it and (it["kind"] in TALKERS or it["mention"]):
                     alerts.append(it)
+                if it and self.items is not None and it not in self.items:
+                    self.items.append(it)
         if self._seen_at != seen:
             self.keep_seen(self._seen_at)
+        if self.items is not None:
+            self.items = [it for it in self.items if it["at"] > time.time() - 86400]
         if not alerts or _looking_at_chat():
             return
         last = alerts[-1]

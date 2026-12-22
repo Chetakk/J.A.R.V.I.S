@@ -27,9 +27,9 @@ import time
 import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
-from system import google_account as google
+from system import google_account as google, hypr
 
 KEY_FILE = os.path.expanduser("~/.local/share/jarvis/remote_key")
 PREFIX = "JARVIS: "  # marks its own replies in the Chat space (they're posted as you)
@@ -184,6 +184,9 @@ SAVER = ["gdbus", "call", "--session", "--dest", "org.gnome.ScreenSaver", "--obj
 
 
 def unlock(jarvis):
+    if hypr.ON:  # Caelestia's lock screen
+        jarvis.speaker.say("Unlocked the PC." if hypr.unlock() else "I couldn't unlock it.")
+        return
     """Unlock PC: logind's unlock alone left GNOME's lock screen up (20 Nov), so GNOME's own screensaver is told to
     stand down too, and the display is woken (a blanked screen needed a key press); checked by asking GNOME."""
     _out("loginctl", "unlock-session", _session())
@@ -198,6 +201,8 @@ def unlock(jarvis):
 
 def locked():
     """Is the desktop's screen locked (asked of GNOME's lock screen itself)?"""
+    if hypr.ON:
+        return hypr.locked()
     return "true" in _out(*SAVER, "org.gnome.ScreenSaver.GetActive")
 
 
@@ -232,6 +237,62 @@ def info():
            "tailscale": ((me.get("TailscaleIPs") or [""])[0])}
     _info[:] = [time.time(), got]
     return got
+
+
+_TODAY = [0.0, None]
+_MAIL_META = {}  # message id -> (from, subject): the newest unread's line, asked once per email
+
+
+def today(jarvis):
+    """The cockpit's Today column: the meeting on now and the next ones, unread mail, new Chat messages (since you
+    last read them) and open to-dos. It reads what the alert polls already fetched each minute (Calendar's events,
+    Gmail's unread list, Chat's messages); only a poll that's turned off is asked for here. A part that fails says why."""
+    if _TODAY[1] and time.time() - _TODAY[0] < 30:
+        return _TODAY[1]
+    sk, now, out = jarvis.skills, time.time(), {}
+    if not google.connected():
+        out["google"] = "Google isn't connected. Say connect Google."
+    else:
+        try:
+            from skills.google_calendar import attending
+            cal = sk.calendar
+            events = list(cal._snap.values()) if cal._snap is not None else cal.fetch(now - 12 * 3600, now + 2 * 86400)
+            events = sorted((e for e in events if attending(e) and not e["all_day"] and e["end"] > now
+                             and e["start"] < now + 2 * 86400), key=lambda e: e["start"])
+            out["meetings"] = [{k: e[k] for k in ("title", "start", "end", "link")} for e in events[:3]]
+        except Exception as e:
+            out["meetings_error"] = str(e)[:120]
+        try:
+            from skills.gmail import INBOX
+            gmail = sk.gmail
+            ids = gmail.unread if gmail.unread is not None and gmail.cfg("mail_alerts", True) else None
+            if ids is None:  # mail alerts off: no poll to read, so ask (the same search as the poll's)
+                gm = gmail.api("gmail", "v1")
+                ids = [x["id"] for x in google.run(gm.users().messages().list(
+                    userId="me", q=INBOX + " is:unread newer_than:1d", maxResults=10)).get("messages") or []]
+            if ids and ids[0] not in _MAIL_META:
+                mail = gmail._meta(gmail.api("gmail", "v1"), ids[0])
+                _MAIL_META[ids[0]] = (mail["name"], mail["subject"])
+            out["mail"] = {"count": len(ids), "latest": _MAIL_META.get(ids[0]) if ids else None}
+        except Exception as e:
+            out["mail_error"] = str(e)[:120]
+        try:  # the same "new since you last read" as "any new chat messages", without marking them read
+            chat = sk.google_chat
+            if chat.items is None or not chat.cfg("chat_alerts", True):  # first look since a start: the poll keeps it after
+                chat.items = chat._messages(chat.api("chat", "v1"), now - 86400)
+            since = max(jarvis.memory.pref("chat_read_at") or 0, now - 86400)
+            items = [it for it in chat.items if it["at"] > since]
+            out["chat"] = {"count": len(items), "latest": [items[-1]["who"], items[-1]["text"][:120]] if items else None}
+        except Exception as e:
+            out["chat_error"] = str(e)[:120]
+    try:
+        todos = sk.todos.open_todos()
+        out["todos"] = {"count": len(todos), "items": [t["text"] for t in todos[:5]]}
+    except Exception as e:
+        out["todos_error"] = str(e)[:120]
+    out["at"] = now
+    _TODAY[:] = [now, out]
+    return out
 
 
 def menu(jarvis, secret):
@@ -316,9 +377,32 @@ def serve(jarvis, port):
         print("[remote] Tailscale isn't up: no remote web page")
         return
 
+    # remote: devices: {name: "http://<tailscale ip>:<port>"}: the page's picker; this machine is the one on `ip`
+    devices = {str(n): str(u).rstrip("/") for n, u in ((jarvis.settings.get("remote") or {}).get("devices") or {}).items()}
+    here = next((n for n, u in devices.items() if urlparse(u).hostname == ip), "")
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        def _elsewhere(self):
+            """?device=<another machine>: pass the request on to its JARVIS (same key) and send back its answer."""
+            url = urlparse(self.path)
+            query = parse_qs(url.query)
+            target = devices.get(query.pop("device", [""])[0])
+            if not target or target == devices.get(here):
+                return False
+            body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 2000)) if self.command == "POST" else None
+            req = urllib.request.Request(target + url.path + "?" + urlencode(query, doseq=True), body, method=self.command,
+                                         headers={"X-Key": self.headers.get("X-Key", "")})
+            try:
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    self._send(r.status, r.headers.get("Content-Type", "text/plain"), r.read())
+            except urllib.error.HTTPError as e:
+                self._send(e.code, e.headers.get("Content-Type", "text/plain"), e.read())
+            except OSError as e:
+                self._send(502, "text/plain", ("JARVIS on %s isn't answering: %s" % (target, e)).encode())
+            return True
 
         def _allowed(self):
             got = parse_qs(urlparse(self.path).query).get("key", [""])[0] or self.headers.get("X-Key", "")
@@ -341,7 +425,10 @@ def serve(jarvis, port):
                 with open(os.path.join(os.path.dirname(__file__), name), "rb") as f:
                     self._send(200, kind, f.read())
                 return
-            if not self._allowed():
+            if not self._allowed() or self._elsewhere():
+                return
+            if url.path == "/devices":  # (always this machine's list: the picker must work while another is down)
+                self._send(200, "application/json", json.dumps({"devices": list(devices), "here": here}).encode())
                 return
             if url.path == "/manifest.webmanifest":  # installs it as an app: opens on its own, with the key
                 self._send(200, "application/manifest+json", json.dumps({
@@ -364,6 +451,8 @@ def serve(jarvis, port):
                 self._send(200, "application/json", json.dumps(history()).encode())
             elif url.path == "/menu":
                 self._send(200, "application/json", json.dumps(menu(jarvis, secret)).encode())
+            elif url.path == "/today":
+                self._send(200, "application/json", json.dumps(today(jarvis)).encode())
             elif url.path == "/info":
                 self._send(200, "application/json", json.dumps(info()).encode())
             elif url.path == "/screen":
@@ -376,11 +465,11 @@ def serve(jarvis, port):
                 self._send(404, "text/plain", b"Not here.")
 
         def do_POST(self):
-            if not self._allowed():
+            if not self._allowed() or self._elsewhere():
                 return
             url = urlparse(self.path)
             action = {"/rustdesk": lambda: rustdesk(jarvis, "restart" in url.query),
-                      "/lock": lambda: (_out("loginctl", "lock-session", _session()), jarvis.speaker.say(
+                      "/lock": lambda: (hypr.lock() if hypr.ON else _out("loginctl", "lock-session", _session()), jarvis.speaker.say(
                           "Locked the PC. Tap Unlock the PC in the menu to open it again.")),
                       "/unlock": lambda: unlock(jarvis),
                       "/away": lambda: away_mode(jarvis, "on" in parse_qs(url.query).get("set", [""]))}.get(url.path)
@@ -435,6 +524,8 @@ def away():
     """Away mode on, the screen locked, or nothing touched for AWAY_AFTER seconds (GNOME): heads-ups go to Chat."""
     if os.path.exists(AWAY_FILE):
         return True
+    if hypr.ON:
+        return hypr.locked()  # shortcut: no idle time asked on Hyprland, only the lock; add hypridle's if needed
     def ask(dest, path, method):
         out = subprocess.run(["gdbus", "call", "--session", "--dest", dest, "--object-path", path, "--method", method],
                              capture_output=True, text=True, timeout=5).stdout

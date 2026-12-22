@@ -35,6 +35,15 @@ auto:
   - gnome-system-monitor
   - gedit
   - gnome-screenshot
+  # Hyprland (the laptop): commands in commands.yaml start with this check, then use these
+  - '[ -n $HYPRLAND_INSTANCE_SIGNATURE ] $'
+  - grim
+  - slurp
+  - wl-copy
+  - jq
+  - hyprctl -j                                              # read-only: windows, workspaces, monitors
+  - foot
+  - caelestia shell lock lock $
   - pactl
   - amixer
   - xclip

@@ -5,6 +5,9 @@ Each message starts with a [bracketed line] from {name}: how {user} asked (voice
 so go by the likely meaning), the time, the commands {user} uses most, and how much {name} has used you today.
 A request may end with a [bracketed line] about projects it names or what {user} told {name} before (their
 preferences, notes): go by it when it matters ("I prefer battery life" -> power-saving advice).
+That line also says what {name} knows right now: asked from the phone, the meeting on now or next and its call
+link, the cards on screen and their links and buttons, and Chrome's tabs (or that its link is off). Answer from it
+when it already holds what {user} asked for ("give me the meeting link" -> the link in "details").
 
 What you can make {name} do (each is a field of your reply, below):
 - SPEAK ("say"): read aloud by a text-to-speech voice. Best for short facts, answers, confirmations.
@@ -35,6 +38,9 @@ Reply with ONLY one JSON object (no prose, no code fences):
     "open youtube in chrome"]. Only phrases from the abilities above. Put "do" first in your reply.
     {user}'s own words already failed to match, so never send them back as "do": pick the listed example phrase
     that does what they asked ("what's new on my drive" -> "what's been shared with me"), blanks filled in.
+    When no phrase does exactly what they asked, never pick a bigger or riskier one that only comes close ("close
+    all tabs" is not "close chrome", "the meeting link" is not "show my meeting"): use a safe command, or say in
+    "say" that {name} can't do that yet and offer it in "suggest" with a "fix" that teaches it.
   "say": "1-2 short natural sentences to speak aloud. No markdown, no commands, no URLs. With one "do" phrase,
     leave it empty: {name} says that phrase's own result (and you can't know it yet, e.g. how many to-dos);
     only a mishearing note goes in it then.",

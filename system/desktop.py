@@ -400,3 +400,154 @@ def activate(title):
     except Exception:
         pass
     return False
+
+
+# --- Hyprland (Wayland): the same functions through hyprctl. A window's id is its Hyprland address ("0x5f3a...").
+from system import hypr  # noqa: E402
+
+if hypr.ON:
+    def switch_to(number):
+        hypr.dispatch("hl.dsp.focus({workspace = '%d'})" % int(number))
+
+    def _window(c):
+        ws = (c.get("workspace") or {}).get("id")
+        return Window(c["address"], c.get("title") or "", (c.get("class") or "").lower(),
+                      ws if isinstance(ws, int) and ws > 0 else None)  # special (scratch, minimised): on none
+
+    def windows(stacking=True):
+        """All app windows, bottom to top (most recently focused last); stacking=False: oldest opened first."""
+        found = [c for c in hypr.get("clients") or [] if c.get("mapped")]
+        found.sort(key=(lambda c: -c.get("focusHistoryID", 0)) if stacking else (lambda c: int(c.get("stableId") or "0", 16)))
+        return [_window(c) for c in found]
+
+    def active_window():
+        c = hypr.get("activewindow")
+        return _window(c) if c.get("address") else None
+
+    def _client(window):
+        return next((c for c in hypr.get("clients") or [] if c["address"] == window.id), None)
+
+    def focus(window):
+        hypr.dispatch("hl.dsp.focus({window = 'address:%s'})" % window.id)
+
+    def move_to_workspace(window, number):
+        hypr.window("move", window.id, workspace=str(int(number)), follow=False)
+
+    _STATE = {"_NET_WM_STATE_MAXIMIZED_VERT": "maximized", "_NET_WM_STATE_MAXIMIZED_HORZ": "maximized",
+              "_NET_WM_STATE_FULLSCREEN": "fullscreen"}
+
+    def set_state(window, on, *props):
+        """on: 1 add, 0 remove, 2 toggle. Maximised and fullscreen are Hyprland's fullscreen modes; others are ignored."""
+        for mode in {_STATE[p] for p in props if p in _STATE}:
+            hypr.window("fullscreen", window.id, mode=mode, action=("unset", "set", "toggle")[on])
+
+    def minimize(window):
+        hypr.window("move", window.id, workspace="special:minimized", follow=False)
+
+    def close_window(window):
+        hypr.window("close", window.id)
+
+    def unresponsive(wins, seconds=2.0):
+        """The windows among `wins` Hyprland says aren't responding: it pings every window itself and, after a few
+        missed pings (~8 s), opens hyprland-dialog "An application <title> - <class> is not responding." That's read here.
+        shortcut: a frozen app isn't seen until Hyprland's dialog is up, or after you click Wait on it."""
+        frozen = hypr.not_responding()
+        return [w for w in wins if (w.title, w.wm_class) in frozen]
+
+    def workspace_count():
+        return 99  # Hyprland makes workspaces as you go: don't turn any number away
+
+    def current_workspace():
+        return (hypr.get("activeworkspace") or {}).get("id") or 1
+
+    def pid(window):
+        return (_client(window) or {}).get("pid")
+
+    def geometry(window):
+        c = _client(window)
+        return (*c["at"], *c["size"]) if c else None
+
+    def _monitor(window=None):
+        """The monitor `window` is on (else the focused one)."""
+        mons = hypr.get("monitors") or []
+        c = _client(window) if window else None
+        return next((m for m in mons if c and m.get("id") == c.get("monitor")),
+                    next((m for m in mons if m.get("focused")), mons[0] if mons else None))
+
+    def workarea(window=None):
+        """(x, y, width, height) of the monitor without the bar (Hyprland's reserved: left, top, right, bottom)."""
+        m = _monitor(window)
+        if not m:
+            return 0, 0, 1920, 1080
+        left, top, right, bottom = (m.get("reserved") or [0, 0, 0, 0])[:4]
+        scale = m.get("scale") or 1
+        return (m["x"] + left, m["y"] + top, int(m["width"] / scale) - left - right,
+                int(m["height"] / scale) - top - bottom)
+
+    def tiling():
+        return False  # placing floats the window and sets its size (move_resize)
+
+    def move_resize(window, x, y, w, h):
+        hypr.window("float", window.id, action="set")
+        hypr.window("resize", window.id, x=int(w), y=int(h))
+        hypr.window("move", window.id, x=int(x), y=int(y))
+
+    def place(window, where):
+        """Left or right half of its monitor (floated), or maximised ("left", "right", "max")."""
+        if where == "max":
+            set_state(window, 1, "_NET_WM_STATE_MAXIMIZED_VERT")
+            return
+        set_state(window, 0, "_NET_WM_STATE_MAXIMIZED_VERT")
+        x, y, w, h = workarea(window)
+        move_resize(window, x if where == "left" else x + w // 2, y, w // 2, h)
+
+    def side(window):
+        g = geometry(window)
+        if not g:
+            return None
+        ax, _, aw, _ = workarea(window)
+        if g[2] >= aw * 0.8:
+            return "max"
+        return "left" if g[0] + g[2] / 2 < ax + aw / 2 else "right"
+
+    def keys(combo):
+        """Press a key combination in the focused window ("ctrl+w", "ctrl+shift+Tab", "Page_Down", "k")."""
+        *mods, key = combo.split("+")
+        win = (hypr.get("activewindow") or {}).get("address")
+        if not win or not hypr.window("send_shortcut", win, mods=" ".join(m.upper() for m in mods), key=key):
+            raise ValueError("couldn't press %r" % combo)
+
+    def click(x, y, button=1):
+        """Click at (x, y) in Hyprland's layout, then put the pointer back. Hyprland moves the pointer; wlrctl clicks
+        (a virtual pointer, as a real mouse: Hyprland's own send_shortcut with mouse:272 reached GTK as a double click)."""
+        import shutil
+        import time
+        if not shutil.which("wlrctl"):
+            raise ValueError("clicking needs wlrctl: sudo apt install wlrctl")
+        was = hypr.get("cursorpos") or {}
+        hypr.dispatch("hl.dsp.cursor.move({x = %d, y = %d})" % (int(x), int(y)))
+        time.sleep(0.05)
+        hypr.run(["wlrctl", "pointer", "click", {1: "left", 2: "middle", 3: "right"}.get(button, "left")])
+        time.sleep(0.05)
+        if "x" in was:
+            hypr.dispatch("hl.dsp.cursor.move({x = %d, y = %d})" % (was["x"], was["y"]))
+
+    def windows_with_role(role):
+        """Every window whose app id is `role` (system.terminal.command gives terminals their role as app id)."""
+        return [w for w in windows() if w.wm_class == role.lower()]
+
+    def window_with_role(role):
+        found = windows_with_role(role)
+        return found[-1] if found else None
+
+    def activate_role(role):
+        w = window_with_role(role)
+        if w:
+            focus(w)
+        return bool(w)
+
+    def activate(title):
+        w = next((w for w in windows(stacking=False) if title in w.title), None)
+        if w:
+            focus(w)
+        return bool(w)

@@ -159,6 +159,14 @@ def test_a_step_jarvis_doesnt_understand_is_a_failure_not_done(jv):
     assert last_task()["steps"][1]["status"] == "failed"
 
 
+def test_a_todo_step_with_no_day_tracker_is_a_failure_not_done(jv):  # it was "ran, not checked", then "Done: 2 of 2"
+    jv.shell.on(r"systemctl --user cat day-tracker", code=1)
+    jv.claude.reply(plan({"do": "add buy milk to my todo list"}, {"do": "add call mum to my todo list"}))
+    jv.do("prepare things for my demo", "yes")
+    pump(jv)
+    assert jv.j.skills.tasks.task["steps"][0]["status"] == "failed" and not jv.says("Both steps are done")
+
+
 def test_continue_with_no_task(jv):
     jv.do("continue the task")
     assert jv.said == ["There's no task to continue."]

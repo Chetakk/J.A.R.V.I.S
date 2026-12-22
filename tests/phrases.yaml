@@ -46,6 +46,16 @@
 "search for jetson nano": browser
 "new tab": skill:tab
 "close this tab": skill:tab
+"close all tabs": skill:tab
+"clear tabs": skill:tab
+"close every tab": skill:tab
+"close all the tabs": skill:tab
+"shut all tabs": skill:tab
+"close other tabs": skill:tab
+"can you close all my tabs please": skill:tab
+"please close all the other tabs": skill:tab
+"close all of my tabs": skill:tab
+"close every tab please": skill:tab
 "get rid of this tab": skill:tab
 "next tab": skill:tab
 "switch to the github tab": skill:find_tab
